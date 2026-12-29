@@ -1598,7 +1598,7 @@
     unlock() {
       if (this.ready) {
         if (this.ctx && this.ctx.state === "suspended") {
-          this.ctx.resume().catch(() => {});
+          this.ctx.resume().catch(() => { });
         }
         return;
       }
@@ -2112,9 +2112,9 @@
       targetDriftSpeed: 0.3 + Math.min(0.32, tier * 0.03),
       coils: isTri
         ? [
-            { label: "MAIN R1", minR: 4, maxR: 34, startT: 0.72, accent: "#3b82f6" },
-            { label: "TRIM R2", minR: 0, maxR: 12, startT: 0.5, accent: "#60a5fa" },
-          ]
+          { label: "MAIN R1", minR: 4, maxR: 34, startT: 0.72, accent: "#3b82f6" },
+          { label: "TRIM R2", minR: 0, maxR: 12, startT: 0.5, accent: "#60a5fa" },
+        ]
         : [{ label: "CORE R1", minR: 4, maxR: 40, startT: 0.74, accent: "#3b82f6" }],
     };
 
@@ -3914,8 +3914,8 @@
     ctx.strokeStyle = isActive
       ? "rgba(96, 165, 250, 0.58)"
       : isHovered
-      ? "rgba(148, 163, 184, 0.42)"
-      : "rgba(148, 163, 184, 0.14)";
+        ? "rgba(148, 163, 184, 0.42)"
+        : "rgba(148, 163, 184, 0.14)";
     ctx.lineWidth = isActive ? 1.8 : 1;
     ctx.stroke();
 
