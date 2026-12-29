@@ -354,15 +354,53 @@
         g.shadowBlur = 10;
         g.stroke();
       }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
+      }
       g.restore();
     }
 
     _getConveyorTracks(w, h, ox, oy) {
       const beltW = clamp(w * 0.145, 78, 178);
-      return [
+      const tracks = [
         { x: -10 + ox * 0.55, y: h * 0.68 - 10 + oy * 0.5, w: beltW, h: 10, dir: 1 },
         { x: w - beltW + 10 + ox * 0.55, y: h * 0.66 - 10 + oy * 0.5, w: beltW, h: 10, dir: -1 },
       ];
+      // Advanced multi-node sectors (2+) add an upper cross-feed conveyor track
+      if (state.sectorNum >= 2 && w >= 560) {
+        tracks.push({ x: -10 + ox * 0.55, y: h * 0.34 - 10 + oy * 0.5, w: beltW * 0.9, h: 10, dir: 1 });
+      }
+      return tracks;
     }
 
     _getBumperSegments(w, h, ox, oy) {
@@ -370,7 +408,7 @@
       const dx = ox * 0.35;
       const dy = oy * 0.35;
       const invSqrt2 = Math.SQRT1_2;
-      return [
+      const bumpers = [
         // Top-left 45-deg bumper (inward normal points down-right)
         { x1: s + dx, y1: dy, x2: dx, y2: s + dy, nx: invSqrt2, ny: invSqrt2 },
         // Top-right 45-deg bumper (inward normal points down-left)
@@ -380,6 +418,16 @@
         // Bottom-right 45-deg bumper (inward normal points up-left)
         { x1: w - s + dx, y1: h + dy, x2: w + dx, y2: h - s + dy, nx: -invSqrt2, ny: -invSqrt2 },
       ];
+
+      // Advanced sectors (2+) add mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        bumpers.push(
+          { x1: dx, y1: h * 0.5 - ms + dy, x2: ms + dx, y2: h * 0.5 + dy, nx: invSqrt2, ny: -invSqrt2 },
+          { x1: w + dx, y1: h * 0.5 - ms + dy, x2: w - ms + dx, y2: h * 0.5 + dy, nx: -invSqrt2, ny: -invSqrt2 }
+        );
+      }
+      return bumpers;
     }
 
     _collideOreWithBumpers(ore, bumpers) {
@@ -749,6 +797,39 @@
         g.closePath();
         g.fill();
       }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
+      }
       g.restore();
     }
 
@@ -780,6 +861,39 @@
         g.moveTo(vpX + side * 18, vpY);
         g.lineTo(vpX + side * railSpread, botY);
         g.stroke();
+      }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
       }
       g.restore();
     }
@@ -832,6 +946,39 @@
           g.lineTo(rx, railY);
         }
         g.stroke();
+      }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
       }
       g.restore();
     }
@@ -915,6 +1062,39 @@
           g.stroke();
         }
       }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
+      }
       g.restore();
     }
 
@@ -965,6 +1145,39 @@
         g.strokeStyle = "rgba(56, 189, 248, 0.42)";
         g.lineWidth = 2.4;
         g.stroke();
+      }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
       }
       g.restore();
     }
@@ -1102,6 +1315,39 @@
         g.arc(bx, topY + lintelH + 5, 1.8, 0, Math.PI * 2);
         g.fill();
       }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
+      }
       g.restore();
     }
 
@@ -1181,6 +1427,39 @@
         g.fillStyle = grad;
         g.fillRect(mx, my, mw, mh);
       }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
+      }
       g.restore();
     }
 
@@ -1204,6 +1483,39 @@
         g.ellipse(rp.x * w, rp.y * h, rp.r, rp.r * 0.22, 0, 0, Math.PI * 2);
         g.stroke();
       }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
+      }
       g.restore();
     }
 
@@ -1222,6 +1534,39 @@
         g.beginPath();
         g.arc(x, y, d.r, 0, Math.PI * 2);
         g.fill();
+      }
+      // Advanced sectors (2+) render additional mid-cavern angled deflector bumpers
+      if (state.sectorNum >= 2 && w >= 560) {
+        const ms = clamp(Math.min(w, h) * 0.065, 28, 52);
+        const dx = ox * 0.35;
+        const dy = oy * 0.35;
+        const midBumpers = [
+          [
+            { x: dx, y: h * 0.5 - ms + dy },
+            { x: dx, y: h * 0.5 + ms + dy },
+            { x: ms + dx, y: h * 0.5 + dy },
+          ],
+          [
+            { x: w + dx, y: h * 0.5 - ms + dy },
+            { x: w + dx, y: h * 0.5 + ms + dy },
+            { x: w - ms + dx, y: h * 0.5 + dy },
+          ],
+        ];
+        for (const tri of midBumpers) {
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[1].x, tri[1].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.closePath();
+          g.fillStyle = "#0b162c";
+          g.fill();
+          g.beginPath();
+          g.moveTo(tri[0].x, tri[0].y);
+          g.lineTo(tri[2].x, tri[2].y);
+          g.strokeStyle = "rgba(56, 189, 248, 0.45)";
+          g.lineWidth = 2.2;
+          g.stroke();
+        }
       }
       g.restore();
     }
