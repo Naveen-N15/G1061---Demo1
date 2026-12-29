@@ -156,6 +156,47 @@ body {
   color: var(--cyan-300);
 }
 
+.status-card {
+  min-width: 96px;
+}
+
+.status-value {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  color: var(--cobalt-400);
+}
+
+.status-card.is-locking {
+  border-color: rgba(34, 211, 238, 0.55);
+}
+
+.status-card.is-locking .status-value {
+  color: var(--cyan-300);
+}
+
+.status-card.is-core {
+  border-color: rgba(252, 211, 77, 0.65);
+}
+
+.status-card.is-core .status-value {
+  color: var(--brass-300);
+}
+
+.status-card.is-overload {
+  border-color: rgba(244, 63, 94, 0.7);
+}
+
+.status-card.is-overload .status-value {
+  color: var(--danger-400);
+}
+
+.help-btn {
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--cyan-300);
+}
+
 .readout-label {
   font-family: var(--font-mono);
   font-size: 0.56rem;
@@ -376,6 +417,44 @@ body {
 .panel-compact {
   width: min(100%, 400px);
   padding: 26px 26px 22px;
+}
+
+.panel-help {
+  width: min(100%, 580px);
+  padding: 26px 26px 22px;
+}
+
+.help-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 16px 0 20px;
+  text-align: left;
+}
+
+.help-item {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(6, 12, 24, 0.75);
+  border: 1px solid rgba(96, 165, 250, 0.22);
+}
+
+.help-item h3 {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--cyan-300);
+  margin-bottom: 5px;
+}
+
+.help-item p {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.help-item strong {
+  color: var(--ivory);
 }
 
 .panel-danger {

@@ -1547,12 +1547,18 @@
     canvas: document.getElementById("gameCanvas"),
     stage: document.getElementById("stage"),
     sectorPill: document.getElementById("sectorPill"),
+    levelValue: document.getElementById("levelValue"),
     scoreValue: document.getElementById("scoreValue"),
+    resistanceValue: document.getElementById("resistanceValue"),
+    conveyorValue: document.getElementById("conveyorValue"),
+    statusCard: document.getElementById("statusCard"),
+    statusValue: document.getElementById("statusValue"),
     streakCard: document.getElementById("streakCard"),
     streakValue: document.getElementById("streakValue"),
     fuseBulbs: Array.from(document.querySelectorAll(".fuse-bulb")),
     dampBtn: document.getElementById("dampBtn"),
     dampFill: document.getElementById("dampFill"),
+    helpBtn: document.getElementById("helpBtn"),
     soundBtn: document.getElementById("soundBtn"),
     soundIcon: document.getElementById("soundIcon"),
     pauseBtn: document.getElementById("pauseBtn"),
@@ -1562,7 +1568,11 @@
     modeStandard: document.getElementById("modeStandard"),
     modeZen: document.getElementById("modeZen"),
     startBtn: document.getElementById("startBtn"),
+    titleHelpBtn: document.getElementById("titleHelpBtn"),
     titleBestBadge: document.getElementById("titleBestBadge"),
+
+    helpOverlay: document.getElementById("helpOverlay"),
+    closeHelpBtn: document.getElementById("closeHelpBtn"),
 
     pauseOverlay: document.getElementById("pauseOverlay"),
     resumeBtn: document.getElementById("resumeBtn"),
@@ -1675,6 +1685,15 @@
     dom.soundIcon.src = audio.muted ? "assets/icon-sound-off.svg" : "assets/icon-sound-on.svg";
   }
 
+  function getConveyorSpeed() {
+    if (state.phase === "paused" || state.phase === "gameover") return 0;
+    const avgNorm =
+      state.rails.length > 0
+        ? state.rails.reduce((acc, r) => acc + clamp(r.current / r.cfg.maxAmps, 0, 1.3), 0) / state.rails.length
+        : 0.4;
+    return clamp(0.65 + avgNorm * 1.15, 0.5, 2.2);
+  }
+
   function updateHUD() {
     dom.scoreValue.textContent = state.score.toLocaleString();
     dom.streakValue.textContent = `×${state.streak}`;
@@ -1682,7 +1701,31 @@
 
     if (state.level) {
       dom.sectorPill.textContent = `SECTOR ${pad2(state.level.number)} · ${state.level.name}`;
+      dom.levelValue.textContent = pad2(state.level.number);
     }
+
+    const totalOhms = state.coils.reduce((sum, c) => sum + c.resistance, 0);
+    dom.resistanceValue.textContent = `${fmt1(totalOhms)} Ω`;
+    dom.conveyorValue.textContent = `${getConveyorSpeed().toFixed(2)}×`;
+
+    const allSweet = state.rails.length > 0 && state.rails.every((r) => r.inSweet);
+    const allCore = state.rails.length > 0 && state.rails.every((r) => r.inCore);
+    const anyOverload = state.rails.some((r) => r.inOverload);
+
+    let statusText = "STANDBY";
+    if (state.phase === "paused") statusText = "PAUSED";
+    else if (state.phase === "clearing") statusText = "CLEARED";
+    else if (state.phase === "gameover") statusText = "TRIPPED";
+    else if (state.phase === "playing") {
+      if (anyOverload) statusText = "OVERLOAD";
+      else if (allCore) statusText = "CORE LOCK";
+      else if (allSweet) statusText = "LOCKING";
+      else statusText = "TUNING";
+    }
+    dom.statusValue.textContent = statusText;
+    dom.statusCard.classList.toggle("is-locking", state.phase === "playing" && allSweet && !allCore && !anyOverload);
+    dom.statusCard.classList.toggle("is-core", state.phase === "playing" && allCore && !anyOverload);
+    dom.statusCard.classList.toggle("is-overload", state.phase === "playing" && anyOverload);
 
     dom.fuseBulbs.forEach((bulb, idx) => {
       bulb.classList.remove("is-active", "is-blown", "is-zen");
@@ -2343,6 +2386,12 @@
   );
 
   window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyH") {
+      e.preventDefault();
+      toggleHelp();
+      return;
+    }
+
     if (e.code === "KeyM") {
       audio.unlock();
       audio.setMuted(!audio.muted);
@@ -2434,6 +2483,15 @@
     updateHUD();
   });
 
+  function toggleHelp(force) {
+    const show = typeof force === "boolean" ? force : dom.helpOverlay.hidden;
+    dom.helpOverlay.hidden = !show;
+    audio.playSwitch();
+  }
+
+  dom.helpBtn.addEventListener("click", () => toggleHelp());
+  dom.titleHelpBtn.addEventListener("click", () => toggleHelp(true));
+  dom.closeHelpBtn.addEventListener("click", () => toggleHelp(false));
   dom.startBtn.addEventListener("click", () => startNewRun());
   dom.resumeBtn.addEventListener("click", () => togglePause());
   dom.pauseBtn.addEventListener("click", () => togglePause());
@@ -2707,13 +2765,9 @@
     // Sync audio engine
     audio.updateContinuous(state.phase === "playing", maxCurrentNorm, state.lockProgress, allSweet, anyOverload);
 
-    // Light HUD sync for DAMP bar cooldown
+    // Light HUD sync for live resistance, conveyor, status & DAMP bar
     if (state.phase === "playing") {
-      const dampRatio = state.dampCooldown <= 0 ? 1 : 1 - state.dampCooldown / state.dampMaxCooldown;
-      dom.dampFill.style.transform = `scaleX(${clamp(dampRatio, 0, 1)})`;
-      dom.dampBtn.classList.toggle("is-ready", state.dampCooldown <= 0);
-      dom.dampBtn.classList.toggle("is-firing", state.dampActiveTimer > 0);
-      dom.dampBtn.disabled = state.dampCooldown > 0;
+      updateHUD();
     }
   }
 
