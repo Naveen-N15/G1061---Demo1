@@ -121,14 +121,21 @@
       ];
 
       // Stateful moving cobalt ore objects riding on left (0) & right (1) conveyors
+      // and launching into angled bumper walls for physical rebounds
       this.oreObjects = [];
       for (let trackIdx = 0; trackIdx < 2; trackIdx++) {
         for (let k = 0; k < 3; k++) {
           this.oreObjects.push({
             trackIdx,
+            mode: "belt", // "belt" | "free"
             progress: (k / 3 + rng() * 0.12) % 1,
             velocity: 0.18,
             acceleration: 0,
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0,
+            radius: 6,
             size: 0.85 + rng() * 0.4,
             bobPhase: rng() * Math.PI * 2,
           });
@@ -349,19 +356,104 @@
       g.restore();
     }
 
+    _getConveyorTracks(w, h, ox, oy) {
+      const beltW = clamp(w * 0.145, 78, 178);
+      return [
+        { x: -10 + ox * 0.55, y: h * 0.68 - 10 + oy * 0.5, w: beltW, h: 10, dir: 1 },
+        { x: w - beltW + 10 + ox * 0.55, y: h * 0.66 - 10 + oy * 0.5, w: beltW, h: 10, dir: -1 },
+      ];
+    }
+
+    _getBumperSegments(w, h, ox, oy) {
+      const s = clamp(Math.min(w, h) * 0.085, 36, 68);
+      const dx = ox * 0.35;
+      const dy = oy * 0.35;
+      const invSqrt2 = Math.SQRT1_2;
+      return [
+        // Top-left 45-deg bumper (inward normal points down-right)
+        { x1: s + dx, y1: dy, x2: dx, y2: s + dy, nx: invSqrt2, ny: invSqrt2 },
+        // Top-right 45-deg bumper (inward normal points down-left)
+        { x1: w - s + dx, y1: dy, x2: w + dx, y2: s + dy, nx: -invSqrt2, ny: invSqrt2 },
+        // Bottom-left 45-deg bumper (inward normal points up-right)
+        { x1: s + dx, y1: h + dy, x2: dx, y2: h - s + dy, nx: invSqrt2, ny: -invSqrt2 },
+        // Bottom-right 45-deg bumper (inward normal points up-left)
+        { x1: w - s + dx, y1: h + dy, x2: w + dx, y2: h - s + dy, nx: -invSqrt2, ny: -invSqrt2 },
+      ];
+    }
+
+    _collideOreWithBumpers(ore, bumpers) {
+      const restitution = 0.84;
+      for (const b of bumpers) {
+        const segDx = b.x2 - b.x1;
+        const segDy = b.y2 - b.y1;
+        const segLenSq = segDx * segDx + segDy * segDy;
+        if (segLenSq < 1) continue;
+
+        const t = clamp(((ore.x - b.x1) * segDx + (ore.y - b.y1) * segDy) / segLenSq, 0, 1);
+        const closestX = b.x1 + t * segDx;
+        const closestY = b.y1 + t * segDy;
+        const distX = ore.x - closestX;
+        const distY = ore.y - closestY;
+        const dist = Math.hypot(distX, distY);
+
+        if (dist < ore.radius) {
+          // Push out of penetration along bumper inward normal
+          const overlap = ore.radius - dist;
+          ore.x += b.nx * overlap;
+          ore.y += b.ny * overlap;
+
+          // Physical vector reflection: v' = v - 2(v·n)n (no direct steering)
+          const vn = ore.vx * b.nx + ore.vy * b.ny;
+          if (vn < 0) {
+            ore.vx = (ore.vx - 2 * vn * b.nx) * restitution;
+            ore.vy = (ore.vy - 2 * vn * b.ny) * restitution;
+          }
+        }
+      }
+    }
+
     update(dt, env) {
       this.time += dt;
       const cSpeed = env.conveyorSpeed ?? 1;
       this.conveyorPhase += dt * cSpeed;
 
-      // Update moving cobalt ore objects with velocity, acceleration & smooth inertia
+      const w = this.width;
+      const h = this.height;
+      const tracks = this._getConveyorTracks(w, h, -this.parallaxX * 22, -this.parallaxY * 8);
+      const bumpers = this._getBumperSegments(w, h, -this.parallaxX * 24, -this.parallaxY * 9);
+
+      // Update moving cobalt ore objects with velocity, acceleration & physical bumper rebounds
       const baseOreSpeed = 0.22;
+      const gravity = 190;
       for (const ore of this.oreObjects) {
-        const targetVel = baseOreSpeed * cSpeed;
-        const accelRate = 3.2; // smooth ramp-up / ramp-down
-        ore.acceleration = (targetVel - ore.velocity) * accelRate;
-        ore.velocity = Math.max(0, ore.velocity + ore.acceleration * dt);
-        ore.progress = (ore.progress + ore.velocity * dt) % 1;
+        const t = tracks[ore.trackIdx];
+        if (ore.mode === "belt") {
+          const targetVel = baseOreSpeed * cSpeed;
+          const accelRate = 3.2;
+          ore.acceleration = (targetVel - ore.velocity) * accelRate;
+          ore.velocity = Math.max(0, ore.velocity + ore.acceleration * dt);
+          ore.progress += ore.velocity * dt;
+
+          if (ore.progress >= 1 && t) {
+            // Launch off conveyor end into free physical flight
+            ore.mode = "free";
+            ore.x = t.dir === 1 ? t.x + t.w - 14 : t.x + 10;
+            ore.y = t.y - 4;
+            ore.vx = t.dir * (ore.velocity * t.w * 1.15);
+            ore.vy = -38 - cSpeed * 18;
+          }
+        } else {
+          ore.vy += gravity * dt;
+          ore.x += ore.vx * dt;
+          ore.y += ore.vy * dt;
+          this._collideOreWithBumpers(ore, bumpers);
+
+          // Respawn cleanly onto conveyor belt once below cavern floor
+          if (ore.y > h + 26 || ore.x < -40 || ore.x > w + 40) {
+            ore.mode = "belt";
+            ore.progress = 0;
+          }
+        }
       }
 
       // Smooth damped pointer parallax
@@ -652,15 +744,22 @@
         }
         g.restore();
 
-        // Stateful moving cobalt ore objects with velocity & smooth bobbing
+        // Stateful moving cobalt ore objects (belt + free-flight bumper rebounds)
         for (const ore of this.oreObjects) {
           if (ore.trackIdx !== tIdx) continue;
-          const oreX =
-            t.dir === 1
-              ? lerp(t.x + 10, t.x + t.w - 14, ore.progress)
-              : lerp(t.x + t.w - 14, t.x + 10, ore.progress);
-          const bob = Math.sin(this.time * 9 + ore.bobPhase) * 0.7;
-          const oreY = t.y - 4 + bob;
+          let oreX;
+          let oreY;
+          if (ore.mode === "belt") {
+            oreX =
+              t.dir === 1
+                ? lerp(t.x + 10, t.x + t.w - 14, ore.progress)
+                : lerp(t.x + t.w - 14, t.x + 10, ore.progress);
+            const bob = Math.sin(this.time * 9 + ore.bobPhase) * 0.7;
+            oreY = t.y - 4 + bob;
+          } else {
+            oreX = ore.x;
+            oreY = ore.y;
+          }
           const s = ore.size;
 
           g.fillStyle = "#38bdf8";
