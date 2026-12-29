@@ -52,6 +52,7 @@
       this.cacheKey = "";
 
       this.time = 0;
+      this.conveyorPhase = 0;
       this.parallaxX = 0;
       this.parallaxY = 0;
       this.targetParallaxX = 0;
@@ -334,6 +335,7 @@
 
     update(dt, env) {
       this.time += dt;
+      this.conveyorPhase += dt * (env.conveyorSpeed ?? 1);
 
       // Smooth damped pointer parallax
       const pSmooth = 1 - Math.exp(-5.5 * dt);
@@ -595,7 +597,7 @@
         { x: w - beltW + 10 + ox * 0.55, y: h * 0.66 - 10 + oy * 0.5, w: beltW, h: 10, dir: -1 },
       ];
 
-      const offset = (this.time * 34) % 18;
+      const offset = (this.conveyorPhase * 34) % 18;
 
       for (const t of tracks) {
         // Belt housing
@@ -624,7 +626,7 @@
 
         // Glowing cobalt ore chunks riding on the conveyor
         for (let k = 0; k < 2; k++) {
-          const prog = ((this.time * 0.22 + k * 0.5) % 1);
+          const prog = ((this.conveyorPhase * 0.22 + k * 0.5) % 1);
           const oreX = t.dir === 1 ? lerp(t.x + 10, t.x + t.w - 14, prog) : lerp(t.x + t.w - 14, t.x + 10, prog);
           const oreY = t.y - 4;
           g.fillStyle = "#38bdf8";
@@ -1687,11 +1689,14 @@
 
   function getConveyorSpeed() {
     if (state.phase === "paused" || state.phase === "gameover") return 0;
-    const avgNorm =
-      state.rails.length > 0
-        ? state.rails.reduce((acc, r) => acc + clamp(r.current / r.cfg.maxAmps, 0, 1.3), 0) / state.rails.length
-        : 0.4;
-    return clamp(0.65 + avgNorm * 1.15, 0.5, 2.2);
+    if (state.coils.length === 0) return 1.0;
+    const avgNormR =
+      state.coils.reduce((acc, c) => {
+        const span = Math.max(0.001, c.cfg.maxR - c.cfg.minR);
+        return acc + clamp((c.resistance - c.cfg.minR) / span, 0, 1);
+      }, 0) / state.coils.length;
+    // Consistent inverse-resistance formula: min Ω -> 2.20×, max Ω -> 0.50×
+    return clamp(2.2 - avgNormR * 1.7, 0.5, 2.2);
   }
 
   function updateHUD() {
@@ -3599,6 +3604,7 @@
         anyOverload,
         heat: state.heat,
         dampActive: state.dampActiveTimer > 0,
+        conveyorSpeed: getConveyorSpeed(),
       });
     },
   };
