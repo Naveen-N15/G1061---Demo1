@@ -123,6 +123,13 @@
 
       // Stateful moving cobalt ore objects riding on left (0) & right (1) conveyors
       // and launching into angled bumper walls for physical rebounds
+      this.reset();
+    }
+
+    reset() {
+      const rng = createRng(106142);
+      this.conveyorPhase = 0;
+      this.tremor = { timer: 4.5, active: 0, dir: 1, strength: 0 };
       this.oreObjects = [];
       for (let trackIdx = 0; trackIdx < 2; trackIdx++) {
         for (let k = 0; k < 3; k++) {
@@ -2445,8 +2452,10 @@
     state.dampActiveTimer = 0;
     state.invulnTimer = 0;
     state.everLockedOnce = false;
+    state.everAdjustedOnce = false;
     state.particles = [];
     state.callouts = [];
+    mineBg.reset();
 
     dom.titleOverlay.hidden = true;
     dom.pauseOverlay.hidden = true;
