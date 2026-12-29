@@ -1463,11 +1463,11 @@
       case 1:
         return {
           number: 1,
-          name: "IGNITION BUS",
-          holdTime: 2.6,
+          name: "IGNITION BUS · TRAINING",
+          holdTime: 2.8,
           baseScore: 500,
-          heatRate: 0.24,
-          coolRate: 0.28,
+          heatRate: 0.2,
+          coolRate: 0.3,
           rails: [
             {
               id: "A",
@@ -1479,10 +1479,10 @@
               surgePeriod: 0,
               rFixed: 6,
               maxAmps: 3.6,
-              overloadAmps: 2.65,
+              overloadAmps: 2.7,
               targetBase: 1.5,
-              targetHalf: 0.24,
-              coreHalf: 0.08,
+              targetHalf: 0.26,
+              coreHalf: 0.09,
               targetDriftAmp: 0,
               targetDriftSpeed: 0,
               coils: [
@@ -1869,6 +1869,7 @@
     totalLockTime: 0,
     sectorElapsed: 0,
     everLockedOnce: false,
+    everAdjustedOnce: false,
 
     dampCooldown: 0,
     dampMaxCooldown: 7.5,
@@ -2557,6 +2558,7 @@
     const clamped = clamp(newT, 0, 1);
     if (Math.abs(clamped - coil.t) < 0.0001) return;
     coil.t = clamped;
+    if (state.phase === "playing") state.everAdjustedOnce = true;
     const step = Math.round(coil.t * 26);
     if (playSound && step !== coil.lastDetentStep) {
       coil.lastDetentStep = step;
@@ -3083,6 +3085,11 @@
     drawArcs();
     drawParticles();
     drawCallouts();
+
+    // 7b. Beginner-friendly Sector 1 guided training prompt
+    if (state.phase === "playing" && state.sectorNum === 1) {
+      drawSector1Guide();
+    }
 
     // 8. Shunt Damp cooling aura overlay
     if (state.dampActiveTimer > 0) {
@@ -3766,6 +3773,37 @@
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  function drawSector1Guide() {
+    const c = state.chassis;
+    let msg = "STEP 1: Slide brass wiper (or − / +) to adjust rheostat Ω";
+    let col = "#93c5fd";
+    if (state.everLockedOnce) {
+      msg = "STEP 3: Hold cyan band to lock! Watch ore rebound off 45° bumpers";
+      col = "#67e8f9";
+    } else if (state.everAdjustedOnce) {
+      msg = "STEP 2: Lower Ω speeds up Conveyor & ore rebounds — steer needle into cyan band";
+      col = "#fcd34d";
+    }
+
+    ctx.save();
+    const bw = Math.min(c.w - 32, 680);
+    const bx = c.x + (c.w - bw) * 0.5;
+    const by = c.y + c.h - 26;
+    roundRect(ctx, bx, by, bw, 20, 6);
+    ctx.fillStyle = "rgba(6, 12, 24, 0.84)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(96, 165, 250, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.font = '700 10px "Cascadia Code", ui-monospace, monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = col;
+    ctx.fillText(msg, c.x + c.w * 0.5, by + 10);
+    ctx.restore();
   }
 
   function drawCallouts() {
