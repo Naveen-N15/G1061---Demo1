@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cobalt Rheostat</title>
+  <link rel="icon" type="image/svg+xml" href="assets/cobalt-emblem.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Laboratory HUD -->
+    <header class="hud" aria-label="Game status">
+      <div class="hud-left">
+        <img src="assets/cobalt-emblem.svg" alt="" class="hud-emblem" />
+        <div class="brand-group">
+          <h1 class="brand-title">COBALT RHEOSTAT</h1>
+          <div class="sector-pill" id="sectorPill">SECTOR 01 · IGNITION BUS</div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="readout-card">
+          <span class="readout-label">SCORE</span>
+          <span class="readout-value" id="scoreValue">0</span>
+        </div>
+        <div class="readout-card streak-card" id="streakCard">
+          <span class="readout-label">CHAIN</span>
+          <span class="readout-value" id="streakValue">×1</span>
+        </div>
+        <div class="fuse-rack" id="fuseRack" aria-label="Remaining fuses">
+          <span class="readout-label">FUSES</span>
+          <div class="fuse-bulbs" id="fuseBulbs">
+            <span class="fuse-bulb is-active" data-fuse="0"></span>
+            <span class="fuse-bulb is-active" data-fuse="1"></span>
+            <span class="fuse-bulb is-active" data-fuse="2"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button class="damp-btn" id="dampBtn" type="button" title="Shunt Damp / Vent Heat (Space)">
+          <span class="damp-fill" id="dampFill"></span>
+          <span class="damp-label">DAMP</span>
+          <span class="damp-key">SPC</span>
+        </button>
+        <button class="icon-btn" id="soundBtn" type="button" aria-label="Toggle sound" title="Toggle Sound (M)">
+          <img id="soundIcon" src="assets/icon-sound-on.svg" alt="Sound" />
+        </button>
+        <button class="icon-btn" id="pauseBtn" type="button" aria-label="Pause game" title="Pause (P)">
+          <img src="assets/icon-pause.svg" alt="Pause" />
+        </button>
+        <button class="icon-btn" id="restartBtn" type="button" aria-label="Restart game" title="Restart (R)">
+          <img src="assets/icon-restart.svg" alt="Restart" />
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Interactive Workbench Stage -->
+    <main class="stage" id="stage">
+      <canvas id="gameCanvas" aria-label="Cobalt Rheostat interactive circuit workbench"></canvas>
+
+      <!-- Title Overlay (transparent over live animated bench) -->
+      <section class="overlay overlay-title is-visible" id="titleOverlay" aria-modal="true" role="dialog">
+        <div class="panel panel-title">
+          <img src="assets/cobalt-emblem.svg" alt="Cobalt Rheostat Emblem" class="hero-emblem" />
+          <div class="eyebrow">PRECISION CIRCUIT BENCH</div>
+          <h2 class="hero-title">COBALT <span>RHEOSTAT</span></h2>
+          <p class="hero-subtitle">
+            Slide the brass wipers to tune coil resistance, lock current inside the cyan sweet spot, and stabilize the bus before the coils overheat.
+          </p>
+
+          <div class="mode-toggle" role="radiogroup" aria-label="Game mode">
+            <button class="mode-chip is-selected" id="modeStandard" type="button" data-mode="standard">
+              <span class="chip-name">STANDARD</span>
+              <span class="chip-sub">3 fuses · Score run</span>
+            </button>
+            <button class="mode-chip" id="modeZen" type="button" data-mode="zen">
+              <span class="chip-name">ZEN LAB</span>
+              <span class="chip-sub">No fuse trips · Relax</span>
+            </button>
+          </div>
+
+          <div class="title-actions">
+            <button class="btn-primary" id="startBtn" type="button">
+              <span>POWER ON</span>
+              <span class="btn-led"></span>
+            </button>
+          </div>
+
+          <div class="title-meta">
+            <span class="best-badge" id="titleBestBadge">BEST 0</span>
+            <span class="control-pill">DRAG / ARROWS · SHIFT FINE · SPACE DAMP</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section class="overlay" id="pauseOverlay" aria-modal="true" role="dialog" hidden>
+        <div class="panel panel-compact">
+          <div class="eyebrow">BREAKER STANDBY</div>
+          <h2 class="panel-title-sm">PAUSED</h2>
+          <p class="panel-copy">Current held safely in isolation.</p>
+          <div class="panel-actions">
+            <button class="btn-primary" id="resumeBtn" type="button">RESUME</button>
+            <button class="btn-secondary" id="pauseRestartBtn" type="button">RESTART</button>
+            <button class="btn-ghost" id="pauseMenuBtn" type="button">MAIN BENCH</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sector Clear Toast/Banner -->
+      <section class="clear-banner" id="clearBanner" hidden>
+        <div class="clear-rank" id="clearRank">S</div>
+        <div class="clear-info">
+          <div class="clear-kicker" id="clearKicker">SECTOR 01 STABILIZED</div>
+          <div class="clear-stats" id="clearStats">+650 PTS · 100% LOCK</div>
+        </div>
+        <button class="btn-next" id="nextSectorBtn" type="button">NEXT ›</button>
+      </section>
+
+      <!-- Game Over / Breaker Tripped Overlay -->
+      <section class="overlay" id="gameOverOverlay" aria-modal="true" role="dialog" hidden>
+        <div class="panel panel-compact panel-danger">
+          <div class="eyebrow danger">THERMAL LIMIT EXCEEDED</div>
+          <h2 class="panel-title-sm">BREAKER TRIPPED</h2>
+          <div class="new-best-pill" id="newBestPill" hidden>★ NEW BENCH RECORD</div>
+
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-label">FINAL SCORE</span>
+              <span class="stat-value" id="finalScore">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">BEST SCORE</span>
+              <span class="stat-value" id="finalBest">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">SECTOR</span>
+              <span class="stat-value" id="finalSector">01</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">PEAK CHAIN</span>
+              <span class="stat-value" id="finalChain">×1</span>
+            </div>
+          </div>
+
+          <div class="panel-actions">
+            <button class="btn-primary" id="retryBtn" type="button">RE-IGNITE</button>
+            <button class="btn-ghost" id="gameOverMenuBtn" type="button">MAIN BENCH</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compact Control Strip -->
+      <footer class="control-strip" aria-hidden="true">
+        <span><kbd>DRAG</kbd> / <kbd>←</kbd><kbd>→</kbd> Wiper</span>
+        <span><kbd>1</kbd>-<kbd>3</kbd> / <kbd>↑</kbd><kbd>↓</kbd> Select Coil</span>
+        <span><kbd>SHIFT</kbd> Fine Tune</span>
+        <span><kbd>SPACE</kbd> Shunt Damp</span>
+        <span><kbd>P</kbd> Pause</span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

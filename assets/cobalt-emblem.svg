@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="rim" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93c5fd"/>
+      <stop offset="45%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1e3a8a"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="20" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="55%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#0b1220" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#0d1526" stroke="url(#rim)" stroke-width="2.5"/>
+  <circle cx="32" cy="32" r="22" fill="url(#core)"/>
+  <!-- Resistance coil zig-zag arc -->
+  <path d="M13 38 C13 24, 21 15, 32 15 C43 15, 51 24, 51 38" stroke="#1e3a8a" stroke-width="5" stroke-linecap="round"/>
+  <path d="M14 37 L18 29 L22 33 L26 23 L30 28 L34 21 L38 28 L42 23 L46 33 L50 37"
+        stroke="#60a5fa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Brass wiper arrow -->
+  <circle cx="32" cy="38" r="5.5" fill="url(#brass)" stroke="#fef3c7" stroke-width="1.2"/>
+  <path d="M32 38 L42 19" stroke="url(#brass)" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="42" cy="19" r="2.6" fill="#fef3c7"/>
+  <!-- Calibration ticks -->
+  <path d="M14 48 H50" stroke="#334155" stroke-width="2" stroke-linecap="round"/>
+  <path d="M19 48 H37" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="14" cy="48" r="1.5" fill="#94a3b8"/>
+  <circle cx="50" cy="48" r="1.5" fill="#f43f5e"/>
+</svg>
