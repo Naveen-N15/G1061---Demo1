@@ -463,6 +463,23 @@
           if (vn < 0) {
             ore.vx = (ore.vx - 2 * vn * b.nx) * restitution;
             ore.vy = (ore.vy - 2 * vn * b.ny) * restitution;
+            if (state.phase === "playing") {
+              audio.playBumperRebound(clamp(Math.abs(vn) / 240, 0, 1));
+            }
+            if (state.particles.length < 140) {
+              for (let s = 0; s < 3; s++) {
+                state.particles.push({
+                  x: ore.x,
+                  y: ore.y,
+                  vx: b.nx * (40 + Math.random() * 70) + (Math.random() - 0.5) * 60,
+                  vy: b.ny * (40 + Math.random() * 70) + (Math.random() - 0.5) * 60,
+                  life: 0.22 + Math.random() * 0.16,
+                  maxLife: 0.38,
+                  r: 1.6 + Math.random() * 1.4,
+                  color: "#67e8f9",
+                });
+              }
+            }
           }
         }
       }
@@ -615,6 +632,7 @@
               ore.y = t.y - ore.radius - 1;
               ore.vx = t.dir * (ore.velocity * t.w * 1.15);
               ore.vy = -38 - cSpeed * 18;
+              if (state.phase === "playing") audio.playOreLaunch();
             }
           } else {
             // Magnetic ore tremor deflects free-moving ore laterally
@@ -1806,6 +1824,66 @@
       osc.stop(now + 0.48);
 
       this.playSpark();
+    }
+
+    playBumperRebound(speedNorm = 0.5) {
+      if (!this.ready || this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (now - this.lastTickAt < 0.08) return;
+      this.lastTickAt = now;
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      const baseFreq = 460 + clamp(speedNorm, 0, 1) * 320;
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.62, now + 0.09);
+      gain.gain.setValueAtTime(0.065, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    playOreLaunch() {
+      if (!this.ready || this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.055);
+      gain.gain.setValueAtTime(0.035, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.065);
+    }
+
+    playTremorRumble() {
+      if (!this.ready || this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(58, now);
+      osc.frequency.exponentialRampToValueAtTime(36, now + 0.55);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 140;
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.6);
     }
 
     playSectorClear() {
