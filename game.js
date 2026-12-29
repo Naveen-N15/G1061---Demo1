@@ -2392,19 +2392,41 @@
     return clamp(2.2 - avgNormR * 1.7, 0.5, 2.2);
   }
 
+  const lastHud = { score: "", streak: "", level: "", ohms: "", conv: "", status: "" };
   function updateHUD() {
-    dom.scoreValue.textContent = state.score.toLocaleString();
-    dom.streakValue.textContent = `×${state.streak}`;
-    dom.streakCard.classList.toggle("is-hot", state.streak >= 2);
+    const scoreStr = state.score.toLocaleString();
+    if (scoreStr !== lastHud.score) {
+      lastHud.score = scoreStr;
+      dom.scoreValue.textContent = scoreStr;
+    }
+    const streakStr = `×${state.streak}`;
+    if (streakStr !== lastHud.streak) {
+      lastHud.streak = streakStr;
+      dom.streakValue.textContent = streakStr;
+      dom.streakCard.classList.toggle("is-hot", state.streak >= 2);
+    }
 
     if (state.level) {
-      dom.sectorPill.textContent = `SECTOR ${pad2(state.level.number)} · ${state.level.name}`;
-      dom.levelValue.textContent = pad2(state.level.number);
+      const lvlStr = pad2(state.level.number);
+      if (lvlStr !== lastHud.level) {
+        lastHud.level = lvlStr;
+        dom.sectorPill.textContent = `SECTOR ${lvlStr} · ${state.level.name}`;
+        dom.levelValue.textContent = lvlStr;
+      }
     }
 
     const totalOhms = state.coils.reduce((sum, c) => sum + c.resistance, 0);
-    dom.resistanceValue.textContent = `${fmt1(totalOhms)} Ω`;
-    dom.conveyorValue.textContent = `${getConveyorSpeed().toFixed(2)}×`;
+    const ohmsStr = `${fmt1(totalOhms)} Ω`;
+    if (ohmsStr !== lastHud.ohms) {
+      lastHud.ohms = ohmsStr;
+      dom.resistanceValue.textContent = ohmsStr;
+    }
+
+    const convStr = `${getConveyorSpeed().toFixed(2)}×`;
+    if (convStr !== lastHud.conv) {
+      lastHud.conv = convStr;
+      dom.conveyorValue.textContent = convStr;
+    }
 
     const allSweet = state.rails.length > 0 && state.rails.every((r) => r.inSweet);
     const allCore = state.rails.length > 0 && state.rails.every((r) => r.inCore);
@@ -2420,10 +2442,13 @@
       else if (allSweet) statusText = "LOCKING";
       else statusText = "TUNING";
     }
-    dom.statusValue.textContent = statusText;
-    dom.statusCard.classList.toggle("is-locking", state.phase === "playing" && allSweet && !allCore && !anyOverload);
-    dom.statusCard.classList.toggle("is-core", state.phase === "playing" && allCore && !anyOverload);
-    dom.statusCard.classList.toggle("is-overload", state.phase === "playing" && anyOverload);
+    if (statusText !== lastHud.status) {
+      lastHud.status = statusText;
+      dom.statusValue.textContent = statusText;
+      dom.statusCard.classList.toggle("is-locking", state.phase === "playing" && allSweet && !allCore && !anyOverload);
+      dom.statusCard.classList.toggle("is-core", state.phase === "playing" && allCore && !anyOverload);
+      dom.statusCard.classList.toggle("is-overload", state.phase === "playing" && anyOverload);
+    }
 
     dom.fuseBulbs.forEach((bulb, idx) => {
       bulb.classList.remove("is-active", "is-blown", "is-zen");
