@@ -64,6 +64,7 @@
       this.drips = [];
       this.ripples = [];
       this.mistBands = [];
+      this.oreObjects = [];
       this.moodMix = { cyan: 0, core: 0, danger: 0, damp: 0 };
 
       this._seedDynamicProps();
@@ -118,6 +119,21 @@
         { nx: 0.115, ny: 0.02, chainLen: 0.115, phase: 0.4, speed: 0.92, amp: 0.048 },
         { nx: 0.885, ny: 0.02, chainLen: 0.13, phase: 2.1, speed: 0.84, amp: 0.042 },
       ];
+
+      // Stateful moving cobalt ore objects riding on left (0) & right (1) conveyors
+      this.oreObjects = [];
+      for (let trackIdx = 0; trackIdx < 2; trackIdx++) {
+        for (let k = 0; k < 3; k++) {
+          this.oreObjects.push({
+            trackIdx,
+            progress: (k / 3 + rng() * 0.12) % 1,
+            velocity: 0.18,
+            acceleration: 0,
+            size: 0.85 + rng() * 0.4,
+            bobPhase: rng() * Math.PI * 2,
+          });
+        }
+      }
     }
 
     setPointerParallax(nx, ny) {
@@ -335,7 +351,18 @@
 
     update(dt, env) {
       this.time += dt;
-      this.conveyorPhase += dt * (env.conveyorSpeed ?? 1);
+      const cSpeed = env.conveyorSpeed ?? 1;
+      this.conveyorPhase += dt * cSpeed;
+
+      // Update moving cobalt ore objects with velocity, acceleration & smooth inertia
+      const baseOreSpeed = 0.22;
+      for (const ore of this.oreObjects) {
+        const targetVel = baseOreSpeed * cSpeed;
+        const accelRate = 3.2; // smooth ramp-up / ramp-down
+        ore.acceleration = (targetVel - ore.velocity) * accelRate;
+        ore.velocity = Math.max(0, ore.velocity + ore.acceleration * dt);
+        ore.progress = (ore.progress + ore.velocity * dt) % 1;
+      }
 
       // Smooth damped pointer parallax
       const pSmooth = 1 - Math.exp(-5.5 * dt);
@@ -599,7 +626,8 @@
 
       const offset = (this.conveyorPhase * 34) % 18;
 
-      for (const t of tracks) {
+      for (let tIdx = 0; tIdx < tracks.length; tIdx++) {
+        const t = tracks[tIdx];
         // Belt housing
         g.fillStyle = "#060d1a";
         g.fillRect(t.x, t.y, t.w, t.h);
@@ -624,19 +652,25 @@
         }
         g.restore();
 
-        // Glowing cobalt ore chunks riding on the conveyor
-        for (let k = 0; k < 2; k++) {
-          const prog = ((this.conveyorPhase * 0.22 + k * 0.5) % 1);
-          const oreX = t.dir === 1 ? lerp(t.x + 10, t.x + t.w - 14, prog) : lerp(t.x + t.w - 14, t.x + 10, prog);
-          const oreY = t.y - 4;
+        // Stateful moving cobalt ore objects with velocity & smooth bobbing
+        for (const ore of this.oreObjects) {
+          if (ore.trackIdx !== tIdx) continue;
+          const oreX =
+            t.dir === 1
+              ? lerp(t.x + 10, t.x + t.w - 14, ore.progress)
+              : lerp(t.x + t.w - 14, t.x + 10, ore.progress);
+          const bob = Math.sin(this.time * 9 + ore.bobPhase) * 0.7;
+          const oreY = t.y - 4 + bob;
+          const s = ore.size;
+
           g.fillStyle = "#38bdf8";
           g.shadowColor = "#3b82f6";
           g.shadowBlur = 8;
           g.beginPath();
-          g.moveTo(oreX - 5, oreY + 4);
-          g.lineTo(oreX - 2, oreY - 3);
-          g.lineTo(oreX + 4, oreY - 2);
-          g.lineTo(oreX + 6, oreY + 4);
+          g.moveTo(oreX - 5 * s, oreY + 4);
+          g.lineTo(oreX - 2 * s, oreY - 3 * s);
+          g.lineTo(oreX + 4 * s, oreY - 2 * s);
+          g.lineTo(oreX + 6 * s, oreY + 4);
           g.closePath();
           g.fill();
           g.shadowBlur = 0;
