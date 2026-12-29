@@ -65,6 +65,7 @@
       this.ripples = [];
       this.mistBands = [];
       this.oreObjects = [];
+      this.tremor = { timer: 4.5, active: 0, dir: 1, strength: 0 };
       this.moodMix = { cyan: 0, core: 0, danger: 0, damp: 0 };
 
       this._seedDynamicProps();
@@ -520,6 +521,21 @@
       const tracks = this._getConveyorTracks(w, h, -this.parallaxX * 22, -this.parallaxY * 8);
       const bumpers = this._getBumperSegments(w, h, -this.parallaxX * 24, -this.parallaxY * 9);
 
+      // Update magnetic ore tremors (dampened by Shunt Damp)
+      const dampFactor = env.dampActive ? 0.2 : 1.0;
+      if (this.tremor.active > 0) {
+        this.tremor.active = Math.max(0, this.tremor.active - dt);
+        this.tremor.strength = Math.sin((this.tremor.active / 2.2) * Math.PI) * dampFactor;
+      } else {
+        this.tremor.strength = 0;
+        this.tremor.timer -= dt;
+        if (this.tremor.timer <= 0) {
+          this.tremor.active = 2.2;
+          this.tremor.dir = Math.random() > 0.5 ? 1 : -1;
+          this.tremor.timer = 5.5 + Math.random() * 3.5;
+        }
+      }
+
       // Sub-stepped physics to prevent tunneling, overlapping & unexpected teleportation
       const baseOreSpeed = 0.22;
       const gravity = 190;
@@ -534,7 +550,9 @@
             const accelRate = 3.2;
             ore.acceleration = (targetVel - ore.velocity) * accelRate;
             ore.velocity = Math.max(0, ore.velocity + ore.acceleration * subDt);
-            ore.progress += ore.velocity * subDt;
+            // Magnetic tremor nudges belt ore slightly
+            const beltJitter = this.tremor.strength * this.tremor.dir * 0.04 * subDt;
+            ore.progress = Math.max(0, ore.progress + ore.velocity * subDt + beltJitter);
 
             if (ore.progress >= 1 && t) {
               ore.mode = "free";
@@ -544,6 +562,8 @@
               ore.vy = -38 - cSpeed * 18;
             }
           } else {
+            // Magnetic ore tremor deflects free-moving ore laterally
+            ore.vx += this.tremor.dir * this.tremor.strength * 145 * subDt;
             ore.vy += gravity * subDt;
             ore.x += ore.vx * subDt;
             ore.y += ore.vy * subDt;
@@ -2844,7 +2864,11 @@
       const rail = state.rails[i];
       const cfg = rail.cfg;
 
-      // Smooth dynamo voltage drift + optional surge pulse
+      // Smooth dynamo voltage drift + optional surge pulse + magnetic ore tremor ripple
+      const tremorRipple =
+        state.sectorNum >= 2
+          ? mineBg.tremor.strength * mineBg.tremor.dir * 2.6 * dampScale
+          : mineBg.tremor.strength * mineBg.tremor.dir * 0.9 * dampScale;
       const drift = cfg.driftAmp * Math.sin(state.simTime * cfg.driftSpeed + (cfg.phase || 0)) * dampScale;
       let surge = 0;
       if (cfg.surgeAmp > 0 && cfg.surgePeriod > 0) {
@@ -2856,7 +2880,7 @@
         }
       }
       rail.surgeGlow = lerp(rail.surgeGlow, surge > 0.5 ? clamp(surge / Math.max(1, cfg.surgeAmp), 0, 1) : 0, 1 - Math.exp(-8 * dt));
-      rail.voltage = Math.max(6, cfg.baseV + drift + surge);
+      rail.voltage = Math.max(6, cfg.baseV + drift + surge + tremorRipple);
 
       // Update target drift window
       if (cfg.targetDriftAmp > 0) {
