@@ -326,6 +326,7 @@ body {
   min-height: 0;
   width: 100%;
   overflow: hidden;
+  background: #02060f;
 }
 
 #gameCanvas {
@@ -333,6 +334,7 @@ body {
   width: 100%;
   height: 100%;
   cursor: default;
+  image-rendering: auto;
 }
 
 /* ── Overlays & Panels ───────────────────────────────────────────────────── */
@@ -354,8 +356,8 @@ body {
 }
 
 .overlay-title {
-  background: radial-gradient(circle at 50% 42%, rgba(8, 14, 28, 0.35) 0%, rgba(5, 10, 20, 0.72) 100%);
-  backdrop-filter: blur(3px);
+  background: radial-gradient(circle at 50% 42%, rgba(4, 9, 20, 0.22) 0%, rgba(2, 6, 15, 0.62) 100%);
+  backdrop-filter: blur(2px);
 }
 
 .panel {

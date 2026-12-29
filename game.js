@@ -17,6 +17,952 @@
   const fmt1 = (n) => n.toFixed(1);
   const pad2 = (n) => String(n).padStart(2, "0");
 
+  // ── Game Dimensions, Scaling & Timing Configuration ──────────────────────
+  const GAME_CONFIG = Object.freeze({
+    BASE_WIDTH: 1280,
+    BASE_HEIGHT: 720,
+    MIN_WIDTH: 320,
+    MIN_HEIGHT: 360,
+    MAX_DPR: 2,
+    FIXED_DT: 1 / 60,
+    MAX_FRAME_DT: 0.05,
+    PARALLAX_OVERSCAN: 48,
+    CHASSIS_MAX_WIDTH: 1060,
+  });
+
+  // Deterministic PRNG so cavern rock strata stay consistent across resizes
+  function createRng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // ── Deep Underground Cobalt Mine Background System ────────────────────────
+  class MineBackground {
+    constructor() {
+      this.width = GAME_CONFIG.BASE_WIDTH;
+      this.height = GAME_CONFIG.BASE_HEIGHT;
+      this.dpr = 1;
+      this.overscan = GAME_CONFIG.PARALLAX_OVERSCAN;
+
+      this.farCanvas = null;
+      this.midCanvas = null;
+      this.cacheKey = "";
+
+      this.time = 0;
+      this.parallaxX = 0;
+      this.parallaxY = 0;
+      this.targetParallaxX = 0;
+      this.targetParallaxY = 0;
+
+      this.crystals = [];
+      this.lamps = [];
+      this.dust = [];
+      this.drips = [];
+      this.ripples = [];
+      this.mistBands = [];
+      this.moodMix = { cyan: 0, core: 0, danger: 0, damp: 0 };
+
+      this._seedDynamicProps();
+    }
+
+    _seedDynamicProps() {
+      const rng = createRng(106142);
+
+      // Ambient rock dust motes & luminescent cobalt spores (normalized coords)
+      this.dust = [];
+      for (let i = 0; i < 64; i++) {
+        const isSpore = i % 3 === 0;
+        this.dust.push({
+          x: rng(),
+          y: rng(),
+          r: isSpore ? 1.6 + rng() * 2.1 : 0.9 + rng() * 1.5,
+          vx: (rng() - 0.5) * (isSpore ? 0.008 : 0.014),
+          vy: isSpore ? -(0.007 + rng() * 0.014) : 0.004 + rng() * 0.009,
+          phase: rng() * Math.PI * 2,
+          alpha: isSpore ? 0.35 + rng() * 0.45 : 0.14 + rng() * 0.24,
+          isSpore,
+        });
+      }
+
+      // Falling mineral water droplets
+      this.drips = [];
+      for (let i = 0; i < 5; i++) {
+        this.drips.push({
+          x: 0.08 + rng() * 0.84,
+          y: rng() * 0.9,
+          vy: 0.28 + rng() * 0.18,
+          delay: rng() * 2.6,
+          active: false,
+        });
+      }
+
+      // Soft drifting mist ribbons near cavern floor
+      this.mistBands = [];
+      for (let i = 0; i < 4; i++) {
+        this.mistBands.push({
+          x: rng(),
+          y: 0.72 + i * 0.068,
+          w: 0.45 + rng() * 0.35,
+          h: 0.09 + rng() * 0.06,
+          speed: (i % 2 === 0 ? 1 : -1) * (0.008 + rng() * 0.009),
+          alpha: 0.05 + rng() * 0.045,
+        });
+      }
+
+      // Overhead hanging brass cage lamps (positions set relative to support beams)
+      this.lamps = [
+        { nx: 0.115, ny: 0.02, chainLen: 0.115, phase: 0.4, speed: 0.92, amp: 0.048 },
+        { nx: 0.885, ny: 0.02, chainLen: 0.13, phase: 2.1, speed: 0.84, amp: 0.042 },
+      ];
+    }
+
+    setPointerParallax(nx, ny) {
+      this.targetParallaxX = clamp(nx, -1, 1);
+      this.targetParallaxY = clamp(ny, -1, 1);
+    }
+
+    resize(width, height, dpr) {
+      this.width = Math.max(GAME_CONFIG.MIN_WIDTH, width);
+      this.height = Math.max(GAME_CONFIG.MIN_HEIGHT, height);
+      this.dpr = clamp(dpr || 1, 1, GAME_CONFIG.MAX_DPR);
+      const nextKey = `${Math.round(this.width)}x${Math.round(this.height)}@${this.dpr}`;
+      if (nextKey !== this.cacheKey) {
+        this.cacheKey = nextKey;
+        this._rebuildLayers();
+      }
+    }
+
+    _rebuildLayers() {
+      const ov = this.overscan;
+      const cw = Math.round(this.width + ov * 2);
+      const ch = Math.round(this.height + ov * 2);
+      const rng = createRng(90421);
+
+      // ── Layer 1: Far Stalactites, Pillars & Cavern Arch ───────────────────
+      const far = document.createElement("canvas");
+      far.width = Math.round(cw * this.dpr);
+      far.height = Math.round(ch * this.dpr);
+      const fctx = far.getContext("2d");
+      fctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      // Deep subterranean rock pillars receding into mist
+      fctx.fillStyle = "#061124";
+      const pillarCount = 4;
+      for (let i = 0; i < pillarCount; i++) {
+        const px = cw * (0.14 + i * 0.24 + (rng() - 0.5) * 0.04);
+        const pw = 36 + rng() * 54;
+        fctx.beginPath();
+        fctx.moveTo(px - pw * 0.65, 0);
+        fctx.lineTo(px + pw * 0.68, 0);
+        fctx.lineTo(px + pw * 0.36, ch * 0.38);
+        fctx.lineTo(px + pw * 0.52, ch * 0.72);
+        fctx.lineTo(px + pw * 0.9, ch);
+        fctx.lineTo(px - pw * 0.85, ch);
+        fctx.lineTo(px - pw * 0.45, ch * 0.68);
+        fctx.lineTo(px - pw * 0.34, ch * 0.34);
+        fctx.closePath();
+        fctx.fill();
+      }
+
+      // Far ceiling arch & stalactites
+      fctx.fillStyle = "#040b18";
+      fctx.beginPath();
+      fctx.moveTo(0, 0);
+      fctx.lineTo(cw, 0);
+      const topSteps = 34;
+      for (let i = topSteps; i >= 0; i--) {
+        const t = i / topSteps;
+        const x = t * cw;
+        const archDip = Math.pow(Math.abs(t - 0.5) * 2, 2.2) * ch * 0.14;
+        const jag = (i % 3 === 0 ? 22 + rng() * 36 : rng() * 14);
+        fctx.lineTo(x, ch * 0.055 + archDip + jag);
+      }
+      fctx.closePath();
+      fctx.fill();
+
+      // Far floor strata horizon
+      fctx.fillStyle = "#050d1c";
+      fctx.beginPath();
+      fctx.moveTo(0, ch);
+      const floorSteps = 22;
+      for (let i = 0; i <= floorSteps; i++) {
+        const t = i / floorSteps;
+        const x = t * cw;
+        const edgeLift = Math.pow(Math.abs(t - 0.5) * 2, 2.0) * ch * 0.07;
+        fctx.lineTo(x, ch * 0.85 - edgeLift + (rng() - 0.5) * 16);
+      }
+      fctx.lineTo(cw, ch);
+      fctx.closePath();
+      fctx.fill();
+
+      this.farCanvas = far;
+
+      // ── Layer 2: Mid Basalt Cavern Walls & Mineral Vein Facets ────────────
+      const mid = document.createElement("canvas");
+      mid.width = Math.round(cw * this.dpr);
+      mid.height = Math.round(ch * this.dpr);
+      const mctx = mid.getContext("2d");
+      mctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      // Left terraced rock wall
+      const leftPts = this._drawRockWall(mctx, cw, ch, "left", rng);
+      // Right terraced rock wall
+      const rightPts = this._drawRockWall(mctx, cw, ch, "right", rng);
+
+      // Etched subterranean cobalt mineral veins along rock walls
+      this._drawVeins(mctx, leftPts, 1, rng);
+      this._drawVeins(mctx, rightPts, -1, rng);
+
+      // Seed glowing crystal clusters anchored cleanly to wall edges
+      this.crystals = [];
+      const addCluster = (pt, side) => {
+        const count = 3 + Math.floor(rng() * 3);
+        const shards = [];
+        for (let s = 0; s < count; s++) {
+          const baseAngle = side === 1 ? -0.35 + rng() * 1.1 : Math.PI - 0.75 + rng() * 1.1;
+          shards.push({
+            angle: baseAngle,
+            len: 20 + rng() * 34,
+            w: 7 + rng() * 8,
+            tint: rng(),
+          });
+        }
+        this.crystals.push({
+          x: pt.x - ov,
+          y: pt.y - ov,
+          side,
+          phase: rng() * Math.PI * 2,
+          shards,
+        });
+      };
+
+      const leftAnchors = [0.22, 0.42, 0.63, 0.81];
+      leftAnchors.forEach((f) => {
+        const idx = clamp(Math.floor(f * (leftPts.length - 1)), 1, leftPts.length - 2);
+        addCluster(leftPts[idx], 1);
+      });
+      const rightAnchors = [0.26, 0.47, 0.67, 0.84];
+      rightAnchors.forEach((f) => {
+        const idx = clamp(Math.floor(f * (rightPts.length - 1)), 1, rightPts.length - 2);
+        addCluster(rightPts[idx], -1);
+      });
+
+      this.midCanvas = mid;
+    }
+
+    _drawRockWall(g, cw, ch, side, rng) {
+      const isLeft = side === "left";
+      const edgeW = clamp(cw * 0.145, 76, 210);
+      const pts = [];
+      const steps = 16;
+
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const y = t * ch;
+        const curve = Math.sin(t * Math.PI) * -0.22 + 0.85;
+        const ledge = (i % 2 === 0 ? 0.16 : -0.1) + (rng() - 0.5) * 0.22;
+        const depth = edgeW * (curve + ledge);
+        pts.push({ x: isLeft ? depth : cw - depth, y });
+      }
+
+      const grad = g.createLinearGradient(isLeft ? 0 : cw, 0, isLeft ? edgeW * 1.15 : cw - edgeW * 1.15, 0);
+      grad.addColorStop(0, "#050b16");
+      grad.addColorStop(0.58, "#0c1930");
+      grad.addColorStop(1, "#142748");
+
+      g.save();
+      g.beginPath();
+      g.moveTo(isLeft ? 0 : cw, 0);
+      for (const p of pts) g.lineTo(p.x, p.y);
+      g.lineTo(isLeft ? 0 : cw, ch);
+      g.closePath();
+      g.fillStyle = grad;
+      g.fill();
+
+      // Faceted rock bevel highlights
+      g.clip();
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        g.beginPath();
+        g.moveTo(isLeft ? 0 : cw, p1.y);
+        g.lineTo(p1.x, p1.y);
+        g.lineTo(p2.x, p2.y);
+        g.lineTo(isLeft ? 0 : cw, p2.y + 18);
+        g.closePath();
+        g.fillStyle = i % 2 === 0 ? "rgba(96, 165, 250, 0.045)" : "rgba(2, 6, 14, 0.28)";
+        g.fill();
+      }
+      g.restore();
+
+      // Rim edge highlight catching cavern light
+      g.beginPath();
+      pts.forEach((p, idx) => (idx === 0 ? g.moveTo(p.x, p.y) : g.lineTo(p.x, p.y)));
+      g.strokeStyle = "rgba(96, 165, 250, 0.2)";
+      g.lineWidth = 2;
+      g.stroke();
+
+      return pts;
+    }
+
+    _drawVeins(g, pts, dir, rng) {
+      g.save();
+      g.lineCap = "round";
+      for (let i = 2; i < pts.length - 2; i += 2) {
+        const start = pts[i];
+        let x = start.x - dir * 8;
+        let y = start.y;
+        g.beginPath();
+        g.moveTo(x, y);
+        const segs = 3 + Math.floor(rng() * 3);
+        for (let s = 0; s < segs; s++) {
+          x -= dir * (16 + rng() * 24);
+          y += (rng() - 0.35) * 28;
+          g.lineTo(x, y);
+        }
+        g.strokeStyle = "rgba(56, 189, 248, 0.26)";
+        g.lineWidth = 2.2;
+        g.shadowColor = "#3b82f6";
+        g.shadowBlur = 10;
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    update(dt, env) {
+      this.time += dt;
+
+      // Smooth damped pointer parallax
+      const pSmooth = 1 - Math.exp(-5.5 * dt);
+      this.parallaxX = lerp(this.parallaxX, this.targetParallaxX, pSmooth);
+      this.parallaxY = lerp(this.parallaxY, this.targetParallaxY, pSmooth);
+
+      // Smoothly blend cavern lighting mood with circuit state
+      const mSmooth = 1 - Math.exp(-4.0 * dt);
+      this.moodMix.cyan = lerp(this.moodMix.cyan, env.allSweet ? 1 : 0, mSmooth);
+      this.moodMix.core = lerp(this.moodMix.core, env.allCore ? 1 : 0, mSmooth);
+      this.moodMix.danger = lerp(this.moodMix.danger, env.anyOverload ? 1 : env.heat * 0.65, mSmooth);
+      this.moodMix.damp = lerp(this.moodMix.damp, env.dampActive ? 1 : 0, mSmooth);
+
+      // Update floating dust & cobalt spores
+      const tremor = env.anyOverload ? 2.2 : 1;
+      for (const d of this.dust) {
+        d.x += (d.vx + Math.sin(this.time * 0.7 + d.phase) * 0.004) * dt * tremor;
+        d.y += d.vy * dt * tremor;
+        if (d.y < -0.03) {
+          d.y = 1.03;
+          d.x = Math.random();
+        } else if (d.y > 1.03) {
+          d.y = -0.03;
+          d.x = Math.random();
+        }
+        if (d.x < -0.03) d.x = 1.03;
+        if (d.x > 1.03) d.x = -0.03;
+      }
+
+      // Update mist bands
+      for (const b of this.mistBands) {
+        b.x += b.speed * dt;
+        if (b.x > 1.35) b.x = -b.w - 0.1;
+        if (b.x < -b.w - 0.25) b.x = 1.2;
+      }
+
+      // Update mineral water drips & ripples
+      for (const dr of this.drips) {
+        if (!dr.active) {
+          dr.delay -= dt;
+          if (dr.delay <= 0) {
+            dr.active = true;
+            dr.y = 0.05;
+            dr.x = 0.07 + Math.random() * 0.86;
+          }
+        } else {
+          dr.y += dr.vy * dt;
+          if (dr.y >= 0.945) {
+            dr.active = false;
+            dr.delay = 1.8 + Math.random() * 3.8;
+            this.ripples.push({ x: dr.x, y: 0.955, r: 2, maxR: 26 + Math.random() * 18, life: 0.9, maxLife: 0.9 });
+          }
+        }
+      }
+
+      for (let i = this.ripples.length - 1; i >= 0; i--) {
+        const rp = this.ripples[i];
+        rp.life -= dt;
+        if (rp.life <= 0) {
+          this.ripples.splice(i, 1);
+          continue;
+        }
+        rp.r = lerp(2, rp.maxR, 1 - rp.life / rp.maxLife);
+      }
+    }
+
+    render(g) {
+      const w = this.width;
+      const h = this.height;
+      const ov = this.overscan;
+      const px = this.parallaxX;
+      const py = this.parallaxY;
+
+      // 0. Abyssal Cobalt Cavern Sky/Depth Gradient
+      const bg = g.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, "#02060f");
+      bg.addColorStop(0.32, "#061226");
+      bg.addColorStop(0.68, "#0a1c38");
+      bg.addColorStop(1, "#040a16");
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+
+      // Distant overhead mine-shaft aperture glow
+      const shaftGlow = g.createRadialGradient(w * 0.5, -h * 0.06, 20, w * 0.5, h * 0.14, Math.max(w, h) * 0.62);
+      const glowR = Math.round(lerp(56, 244, this.moodMix.danger * 0.55));
+      const glowG = Math.round(lerp(130, 80, this.moodMix.danger * 0.55) + this.moodMix.cyan * 45);
+      const glowB = Math.round(lerp(246, 120, this.moodMix.danger * 0.55));
+      shaftGlow.addColorStop(0, `rgba(${glowR}, ${glowG}, ${glowB}, ${0.22 + this.moodMix.cyan * 0.08 + this.moodMix.damp * 0.1})`);
+      shaftGlow.addColorStop(0.45, `rgba(29, 78, 216, ${0.11 + this.moodMix.damp * 0.08})`);
+      shaftGlow.addColorStop(1, "rgba(2, 6, 15, 0)");
+      g.fillStyle = shaftGlow;
+      g.fillRect(0, 0, w, h);
+
+      // 1. Far cached cavern arch & rock pillars (0.18x parallax)
+      if (this.farCanvas) {
+        g.drawImage(this.farCanvas, -ov - px * 8, -ov - py * 5, w + ov * 2, h + ov * 2);
+      }
+
+      // 2. Volumetric mine shaft light rays
+      this._renderLightShafts(g, w, h, px);
+
+      // 3. Distant mine cart rails vanishing on cavern floor
+      this._renderMineRails(g, w, h, px);
+
+      // 4. Mid cached rock walls & etched veins (0.42x parallax)
+      if (this.midCanvas) {
+        g.drawImage(this.midCanvas, -ov - px * 18, -ov - py * 10, w + ov * 2, h + ov * 2);
+      }
+
+      // 5. Reactive glowing cobalt crystal clusters (locked to mid wall parallax)
+      this._renderCrystals(g, -px * 18, -py * 10);
+
+      // 6. Industrial platforms & animated ore conveyor tracks
+      this._renderIndustrialPlatforms(g, w, h, -px * 22, -py * 8);
+      this._renderConveyorTracks(g, w, h, -px * 22, -py * 8);
+
+      // 7. Angled cobalt-steel bumper walls framing the cavern
+      this._renderAngledBumpers(g, w, h, -px * 24, -py * 9);
+
+      // 8. Structural timber & riveted-iron mine supports framing the cavern
+      this._renderTimberSupports(g, w, h, -px * 26, -py * 8);
+
+      // 7. Ambient cavern mist bands near floor
+      this._renderMist(g, w, h);
+
+      // 8. Dripping mineral water & puddle ripples
+      this._renderDripsAndRipples(g, w, h);
+
+      // 9. Swinging hanging brass miner lamps with warm amber pools
+      this._renderLamps(g, w, h, -px * 26, -py * 8);
+
+      // 10. Floating rock dust motes & luminous cobalt spores
+      this._renderDust(g, w, h, -px * 12, -py * 6);
+
+      // 11. Subtle deep-cavern vignette for depth & focus on workbench
+      const vig = g.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.28, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+      vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vig.addColorStop(1, "rgba(1, 4, 10, 0.58)");
+      g.fillStyle = vig;
+      g.fillRect(0, 0, w, h);
+    }
+
+    _renderLightShafts(g, w, h, px) {
+      g.save();
+      const sway = Math.sin(this.time * 0.25) * 18 - px * 12;
+      const shafts = [
+        { x: w * 0.28 + sway * 0.6, topW: w * 0.08, botW: w * 0.22, skew: w * 0.09, a: 0.045 },
+        { x: w * 0.5 + sway, topW: w * 0.12, botW: w * 0.34, skew: w * 0.02, a: 0.06 },
+        { x: w * 0.74 + sway * 0.5, topW: w * 0.07, botW: w * 0.2, skew: -w * 0.08, a: 0.042 },
+      ];
+      for (const s of shafts) {
+        const grad = g.createLinearGradient(s.x, 0, s.x + s.skew, h * 0.92);
+        const cyanBoost = this.moodMix.cyan * 0.03 + this.moodMix.damp * 0.05;
+        grad.addColorStop(0, `rgba(147, 197, 253, ${s.a + cyanBoost})`);
+        grad.addColorStop(0.55, `rgba(56, 189, 248, ${(s.a + cyanBoost) * 0.45})`);
+        grad.addColorStop(1, "rgba(56, 189, 248, 0)");
+        g.fillStyle = grad;
+        g.beginPath();
+        g.moveTo(s.x - s.topW * 0.5, 0);
+        g.lineTo(s.x + s.topW * 0.5, 0);
+        g.lineTo(s.x + s.skew + s.botW * 0.5, h);
+        g.lineTo(s.x + s.skew - s.botW * 0.5, h);
+        g.closePath();
+        g.fill();
+      }
+      g.restore();
+    }
+
+    _renderMineRails(g, w, h, px) {
+      g.save();
+      const vpX = w * 0.5 - px * 10;
+      const vpY = h * 0.79;
+      const botY = h + 10;
+      const railSpread = Math.min(w * 0.32, 310);
+
+      // Wooden sleepers
+      g.strokeStyle = "rgba(46, 31, 20, 0.55)";
+      for (let i = 0; i < 8; i++) {
+        const t = Math.pow((i + 1) / 8, 1.8);
+        const y = lerp(vpY, botY, t);
+        const half = lerp(24, railSpread * 1.18, t);
+        g.lineWidth = lerp(1.5, 7, t);
+        g.beginPath();
+        g.moveTo(vpX - half, y);
+        g.lineTo(vpX + half, y);
+        g.stroke();
+      }
+
+      // Twin steel rails catching cobalt light
+      g.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      g.lineWidth = 2.6;
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(vpX + side * 18, vpY);
+        g.lineTo(vpX + side * railSpread, botY);
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    _renderIndustrialPlatforms(g, w, h, ox, oy) {
+      if (w < 520) return;
+      g.save();
+      const platW = clamp(w * 0.135, 72, 165);
+      const platforms = [
+        { x: -12 + ox * 0.5, y: h * 0.34 + oy * 0.5, w: platW, h: 14, side: 1 },
+        { x: w - platW + 12 + ox * 0.5, y: h * 0.38 + oy * 0.5, w: platW, h: 14, side: -1 },
+        { x: -12 + ox * 0.5, y: h * 0.68 + oy * 0.5, w: platW * 1.15, h: 15, side: 1 },
+        { x: w - platW * 1.15 + 12 + ox * 0.5, y: h * 0.66 + oy * 0.5, w: platW * 1.15, h: 15, side: -1 },
+      ];
+
+      for (const p of platforms) {
+        // Under-platform diagonal support struts
+        g.strokeStyle = "rgba(30, 58, 138, 0.55)";
+        g.lineWidth = 4;
+        g.beginPath();
+        if (p.side === 1) {
+          g.moveTo(p.x + 12, p.y + p.h + 44);
+          g.lineTo(p.x + p.w * 0.78, p.y + p.h);
+        } else {
+          g.moveTo(p.x + p.w - 12, p.y + p.h + 44);
+          g.lineTo(p.x + p.w * 0.22, p.y + p.h);
+        }
+        g.stroke();
+
+        // Steel deck body
+        const deckGrad = g.createLinearGradient(0, p.y, 0, p.y + p.h);
+        deckGrad.addColorStop(0, "#172b4d");
+        deckGrad.addColorStop(1, "#091326");
+        g.fillStyle = deckGrad;
+        g.fillRect(p.x, p.y, p.w, p.h);
+
+        // Top cobalt safety rim
+        g.fillStyle = "rgba(59, 130, 246, 0.45)";
+        g.fillRect(p.x, p.y, p.w, 2);
+
+        // Subtle guardrail posts
+        g.strokeStyle = "rgba(100, 116, 139, 0.35)";
+        g.lineWidth = 1.6;
+        g.beginPath();
+        const railY = p.y - 16;
+        g.moveTo(p.x, railY);
+        g.lineTo(p.x + p.w, railY);
+        for (let rx = p.x + 18; rx < p.x + p.w - 8; rx += 26) {
+          g.moveTo(rx, p.y);
+          g.lineTo(rx, railY);
+        }
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    _renderConveyorTracks(g, w, h, ox, oy) {
+      if (w < 520) return;
+      g.save();
+      const beltW = clamp(w * 0.145, 78, 178);
+      const tracks = [
+        { x: -10 + ox * 0.55, y: h * 0.68 - 10 + oy * 0.5, w: beltW, h: 10, dir: 1 },
+        { x: w - beltW + 10 + ox * 0.55, y: h * 0.66 - 10 + oy * 0.5, w: beltW, h: 10, dir: -1 },
+      ];
+
+      const offset = (this.time * 34) % 18;
+
+      for (const t of tracks) {
+        // Belt housing
+        g.fillStyle = "#060d1a";
+        g.fillRect(t.x, t.y, t.w, t.h);
+        g.strokeStyle = "rgba(56, 189, 248, 0.28)";
+        g.lineWidth = 1;
+        g.strokeRect(t.x, t.y, t.w, t.h);
+
+        // Animated directional belt cleats
+        g.save();
+        g.beginPath();
+        g.rect(t.x + 2, t.y + 1, t.w - 4, t.h - 2);
+        g.clip();
+        g.strokeStyle = "rgba(96, 165, 250, 0.35)";
+        g.lineWidth = 1.6;
+        for (let cx = t.x - 18; cx < t.x + t.w + 18; cx += 18) {
+          const sx = cx + (t.dir === 1 ? offset : -offset);
+          g.beginPath();
+          g.moveTo(sx, t.y + 2);
+          g.lineTo(sx + t.dir * 4, t.y + t.h * 0.5);
+          g.lineTo(sx, t.y + t.h - 2);
+          g.stroke();
+        }
+        g.restore();
+
+        // Glowing cobalt ore chunks riding on the conveyor
+        for (let k = 0; k < 2; k++) {
+          const prog = ((this.time * 0.22 + k * 0.5) % 1);
+          const oreX = t.dir === 1 ? lerp(t.x + 10, t.x + t.w - 14, prog) : lerp(t.x + t.w - 14, t.x + 10, prog);
+          const oreY = t.y - 4;
+          g.fillStyle = "#38bdf8";
+          g.shadowColor = "#3b82f6";
+          g.shadowBlur = 8;
+          g.beginPath();
+          g.moveTo(oreX - 5, oreY + 4);
+          g.lineTo(oreX - 2, oreY - 3);
+          g.lineTo(oreX + 4, oreY - 2);
+          g.lineTo(oreX + 6, oreY + 4);
+          g.closePath();
+          g.fill();
+          g.shadowBlur = 0;
+        }
+
+        // End roller hubs
+        for (const rx of [t.x + 5, t.x + t.w - 5]) {
+          g.beginPath();
+          g.arc(rx, t.y + t.h * 0.5, 4.5, 0, Math.PI * 2);
+          g.fillStyle = "#1e293b";
+          g.fill();
+          g.strokeStyle = "#f59e0b";
+          g.lineWidth = 1.2;
+          g.stroke();
+        }
+      }
+      g.restore();
+    }
+
+    _renderAngledBumpers(g, w, h, ox, oy) {
+      if (w < 480) return;
+      g.save();
+      const s = clamp(Math.min(w, h) * 0.085, 36, 68);
+      const corners = [
+        // Top-left 45-deg bumper
+        [
+          { x: ox * 0.35, y: oy * 0.35 },
+          { x: s + ox * 0.35, y: oy * 0.35 },
+          { x: ox * 0.35, y: s + oy * 0.35 },
+        ],
+        // Top-right 45-deg bumper
+        [
+          { x: w + ox * 0.35, y: oy * 0.35 },
+          { x: w - s + ox * 0.35, y: oy * 0.35 },
+          { x: w + ox * 0.35, y: s + oy * 0.35 },
+        ],
+        // Bottom-left 45-deg bumper
+        [
+          { x: ox * 0.35, y: h + oy * 0.35 },
+          { x: s + ox * 0.35, y: h + oy * 0.35 },
+          { x: ox * 0.35, y: h - s + oy * 0.35 },
+        ],
+        // Bottom-right 45-deg bumper
+        [
+          { x: w + ox * 0.35, y: h + oy * 0.35 },
+          { x: w - s + ox * 0.35, y: h + oy * 0.35 },
+          { x: w + ox * 0.35, y: h - s + oy * 0.35 },
+        ],
+      ];
+
+      for (const tri of corners) {
+        g.beginPath();
+        g.moveTo(tri[0].x, tri[0].y);
+        g.lineTo(tri[1].x, tri[1].y);
+        g.lineTo(tri[2].x, tri[2].y);
+        g.closePath();
+        g.fillStyle = "#0b162c";
+        g.fill();
+
+        // Crisp angled cobalt-cyan bumper edge
+        g.beginPath();
+        g.moveTo(tri[1].x, tri[1].y);
+        g.lineTo(tri[2].x, tri[2].y);
+        g.strokeStyle = "rgba(56, 189, 248, 0.42)";
+        g.lineWidth = 2.4;
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    _renderCrystals(g, ox, oy) {
+      const pulseBase = 0.72 + Math.sin(this.time * 1.8) * 0.14;
+      const rMix = this.moodMix.danger;
+      const cMix = this.moodMix.cyan;
+      const coreMix = this.moodMix.core;
+
+      for (const cluster of this.crystals) {
+        const cx = cluster.x + ox;
+        const cy = cluster.y + oy;
+        const pulse = pulseBase + Math.sin(this.time * 2.4 + cluster.phase) * 0.16;
+
+        // Ambient radial ore glow on surrounding rock
+        g.save();
+        const halo = g.createRadialGradient(cx, cy, 4, cx, cy, 78);
+        if (rMix > 0.25) {
+          halo.addColorStop(0, `rgba(244, 63, 94, ${0.26 * rMix * pulse})`);
+          halo.addColorStop(0.5, `rgba(245, 158, 11, ${0.1 * rMix})`);
+          halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+        } else if (coreMix > 0.25) {
+          halo.addColorStop(0, `rgba(252, 211, 77, ${0.24 * coreMix * pulse})`);
+          halo.addColorStop(0.48, `rgba(34, 211, 238, ${0.18 * pulse})`);
+          halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+        } else {
+          halo.addColorStop(0, `rgba(56, 189, 248, ${(0.22 + cMix * 0.18) * pulse})`);
+          halo.addColorStop(0.5, `rgba(37, 99, 235, ${0.12 * pulse})`);
+          halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+        }
+        g.fillStyle = halo;
+        g.beginPath();
+        g.arc(cx, cy, 78, 0, Math.PI * 2);
+        g.fill();
+
+        // Faceted crystal shards
+        for (const s of cluster.shards) {
+          g.save();
+          g.translate(cx, cy);
+          g.rotate(s.angle);
+
+          const grad = g.createLinearGradient(0, -s.w * 0.5, s.len, s.w * 0.5);
+          if (rMix > 0.35) {
+            grad.addColorStop(0, "#4c0519");
+            grad.addColorStop(0.55, "#f43f5e");
+            grad.addColorStop(1, "#fde68a");
+          } else if (cMix > 0.3) {
+            grad.addColorStop(0, "#0c4a6e");
+            grad.addColorStop(0.55, "#22d3ee");
+            grad.addColorStop(1, coreMix > 0.3 ? "#fef08a" : "#e0f2fe");
+          } else {
+            grad.addColorStop(0, "#172554");
+            grad.addColorStop(0.58, s.tint > 0.5 ? "#3b82f6" : "#38bdf8");
+            grad.addColorStop(1, "#bae6fd");
+          }
+
+          g.beginPath();
+          g.moveTo(0, -s.w * 0.48);
+          g.lineTo(s.len * 0.72, -s.w * 0.42);
+          g.lineTo(s.len, 0);
+          g.lineTo(s.len * 0.72, s.w * 0.42);
+          g.lineTo(0, s.w * 0.48);
+          g.closePath();
+          g.fillStyle = grad;
+          g.globalAlpha = 0.86;
+          g.fill();
+
+          // Bright center facet specular ridge
+          g.beginPath();
+          g.moveTo(2, 0);
+          g.lineTo(s.len - 2, 0);
+          g.strokeStyle = "rgba(255, 255, 255, 0.42)";
+          g.lineWidth = 1.1;
+          g.stroke();
+
+          g.restore();
+        }
+        g.restore();
+      }
+    }
+
+    _renderTimberSupports(g, w, h, ox, oy) {
+      if (w < 460) return; // Keep narrow mobile canvas airy & unobstructed
+      const beamW = clamp(w * 0.022, 16, 28);
+      const inset = clamp(w * 0.018, 12, 24);
+      const leftX = inset + ox * 0.4;
+      const rightX = w - inset - beamW + ox * 0.4;
+      const topY = oy * 0.35;
+
+      const woodGrad = (x, width) => {
+        const wg = g.createLinearGradient(x, 0, x + width, 0);
+        wg.addColorStop(0, "#16100d");
+        wg.addColorStop(0.45, "#2b1d14");
+        wg.addColorStop(0.8, "#1e140e");
+        wg.addColorStop(1, "#0f0a07");
+        return wg;
+      };
+
+      g.save();
+      // Vertical timber pit props
+      g.fillStyle = woodGrad(leftX, beamW);
+      g.fillRect(leftX, topY, beamW, h + 20);
+      g.fillStyle = woodGrad(rightX, beamW);
+      g.fillRect(rightX, topY, beamW, h + 20);
+
+      // Top overhead lintel beam
+      const lintelH = clamp(h * 0.032, 14, 22);
+      const lg = g.createLinearGradient(0, topY, 0, topY + lintelH);
+      lg.addColorStop(0, "#1a120d");
+      lg.addColorStop(0.55, "#2c1e15");
+      lg.addColorStop(1, "#120c09");
+      g.fillStyle = lg;
+      g.fillRect(0, topY, w, lintelH);
+
+      // Angled corner knee braces
+      const braceLen = clamp(w * 0.08, 48, 92);
+      g.strokeStyle = "#241811";
+      g.lineWidth = beamW * 0.72;
+      g.lineCap = "butt";
+      g.beginPath();
+      g.moveTo(leftX + beamW * 0.5, topY + braceLen);
+      g.lineTo(leftX + beamW * 0.5 + braceLen, topY + lintelH * 0.5);
+      g.moveTo(rightX + beamW * 0.5, topY + braceLen);
+      g.lineTo(rightX + beamW * 0.5 - braceLen, topY + lintelH * 0.5);
+      g.stroke();
+
+      // Riveted iron collar brackets
+      g.fillStyle = "#334155";
+      g.fillRect(leftX - 2, topY + lintelH - 2, beamW + 4, 14);
+      g.fillRect(rightX - 2, topY + lintelH - 2, beamW + 4, 14);
+      g.fillStyle = "#94a3b8";
+      for (const bx of [leftX + 4, leftX + beamW - 4, rightX + 4, rightX + beamW - 4]) {
+        g.beginPath();
+        g.arc(bx, topY + lintelH + 5, 1.8, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+    }
+
+    _renderLamps(g, w, h, ox, oy) {
+      if (w < 540) return;
+      for (const lamp of this.lamps) {
+        const anchorX = w * lamp.nx + ox * 0.4;
+        const anchorY = h * lamp.ny + oy * 0.35;
+        const chain = h * lamp.chainLen;
+        const swing = Math.sin(this.time * lamp.speed + lamp.phase) * lamp.amp;
+        const lx = anchorX + Math.sin(swing) * chain;
+        const ly = anchorY + Math.cos(swing) * chain;
+
+        const flicker = 0.88 + Math.sin(this.time * 7.3 + lamp.phase * 3) * 0.06 + Math.sin(this.time * 13.1) * 0.04;
+
+        g.save();
+        // Hanging chain
+        g.strokeStyle = "#475569";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(anchorX, anchorY);
+        g.lineTo(lx, ly);
+        g.stroke();
+
+        // Warm golden-amber miner lamp light pool
+        const pool = g.createRadialGradient(lx, ly + 8, 4, lx, ly + 10, Math.min(w, h) * 0.24);
+        pool.addColorStop(0, `rgba(253, 224, 71, ${0.26 * flicker})`);
+        pool.addColorStop(0.35, `rgba(245, 158, 11, ${0.1 * flicker})`);
+        pool.addColorStop(1, "rgba(245, 158, 11, 0)");
+        g.fillStyle = pool;
+        g.beginPath();
+        g.arc(lx, ly + 10, Math.min(w, h) * 0.24, 0, Math.PI * 2);
+        g.fill();
+
+        // Brass hood & glass cage
+        g.translate(lx, ly);
+        g.rotate(-swing);
+        g.fillStyle = "#b45309";
+        g.beginPath();
+        g.moveTo(-10, 0);
+        g.lineTo(10, 0);
+        g.lineTo(6, -6);
+        g.lineTo(-6, -6);
+        g.closePath();
+        g.fill();
+
+        // Glowing filament bulb
+        g.fillStyle = "#fef08a";
+        g.shadowColor = "#f59e0b";
+        g.shadowBlur = 14;
+        g.beginPath();
+        g.arc(0, 7, 5, 0, Math.PI * 2);
+        g.fill();
+        g.shadowBlur = 0;
+
+        // Wire cage bars
+        g.strokeStyle = "rgba(120, 53, 15, 0.9)";
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.arc(0, 7, 7, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+    }
+
+    _renderMist(g, w, h) {
+      g.save();
+      for (const b of this.mistBands) {
+        const mx = b.x * w;
+        const my = b.y * h;
+        const mw = b.w * w;
+        const mh = b.h * h;
+        const grad = g.createRadialGradient(mx + mw * 0.5, my + mh * 0.5, 10, mx + mw * 0.5, my + mh * 0.5, mw * 0.5);
+        const alpha = b.alpha + this.moodMix.damp * 0.06;
+        grad.addColorStop(0, `rgba(96, 165, 250, ${alpha})`);
+        grad.addColorStop(1, "rgba(15, 23, 42, 0)");
+        g.fillStyle = grad;
+        g.fillRect(mx, my, mw, mh);
+      }
+      g.restore();
+    }
+
+    _renderDripsAndRipples(g, w, h) {
+      g.save();
+      for (const dr of this.drips) {
+        if (!dr.active) continue;
+        const x = dr.x * w;
+        const y = dr.y * h;
+        g.fillStyle = "rgba(165, 243, 252, 0.55)";
+        g.beginPath();
+        g.ellipse(x, y, 1.3, 4.2, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      for (const rp of this.ripples) {
+        const a = (rp.life / rp.maxLife) * 0.42;
+        g.strokeStyle = `rgba(125, 211, 252, ${a})`;
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.ellipse(rp.x * w, rp.y * h, rp.r, rp.r * 0.22, 0, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    _renderDust(g, w, h, ox, oy) {
+      g.save();
+      for (const d of this.dust) {
+        const x = d.x * w + ox * (d.isSpore ? 0.6 : 0.35);
+        const y = d.y * h + oy * (d.isSpore ? 0.6 : 0.35);
+        const twinkle = 0.6 + Math.sin(this.time * 2.5 + d.phase) * 0.4;
+        g.globalAlpha = d.alpha * twinkle;
+        if (d.isSpore) {
+          g.fillStyle = this.moodMix.danger > 0.4 ? "#fda4af" : this.moodMix.cyan > 0.4 ? "#67e8f9" : "#60a5fa";
+        } else {
+          g.fillStyle = "#e2e8f0";
+        }
+        g.beginPath();
+        g.arc(x, y, d.r, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+    }
+  }
+
   // ── Procedural Web Audio Synthesizer ──────────────────────────────────────
   class AudioEngine {
     constructor() {
@@ -641,6 +1587,7 @@
 
   const ctx = dom.canvas.getContext("2d");
   const audio = new AudioEngine();
+  const mineBg = new MineBackground();
 
   // ── Game State ────────────────────────────────────────────────────────────
   const state = {
@@ -688,10 +1635,25 @@
     electrons: [],
     keys: new Set(),
 
-    // Responsive layout cache
-    width: 1280,
-    height: 720,
+    // Responsive viewport, dimensions & scaling metrics
+    width: GAME_CONFIG.BASE_WIDTH,
+    height: GAME_CONFIG.BASE_HEIGHT,
     dpr: 1,
+    viewport: {
+      cssW: GAME_CONFIG.BASE_WIDTH,
+      cssH: GAME_CONFIG.BASE_HEIGHT,
+      scale: 1,
+      aspect: GAME_CONFIG.BASE_WIDTH / GAME_CONFIG.BASE_HEIGHT,
+      isCompact: false,
+      isPortrait: false,
+      isUltrawide: false,
+    },
+    loop: {
+      accumulator: 0,
+      lastTs: 0,
+      fps: 60,
+      rafId: 0,
+    },
     chassis: { x: 40, y: 20, w: 1200, h: 680 },
     meterRects: [],
     scopeRect: { x: 0, y: 0, w: 0, h: 0 },
@@ -1027,27 +1989,44 @@
     state.callouts.push({ x, y, text, color, life: 1.05, maxLife: 1.05 });
   }
 
-  // ── Responsive Layout Engine ──────────────────────────────────────────────
+  // ── Responsive Layout & Scaling Engine ────────────────────────────────────
   function computeLayout() {
     const rect = dom.stage.getBoundingClientRect();
-    state.width = Math.max(320, rect.width);
-    state.height = Math.max(360, rect.height);
-    state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    state.width = Math.max(GAME_CONFIG.MIN_WIDTH, rect.width);
+    state.height = Math.max(GAME_CONFIG.MIN_HEIGHT, rect.height);
+    state.dpr = Math.min(window.devicePixelRatio || 1, GAME_CONFIG.MAX_DPR);
+
+    // Update explicit viewport scaling descriptor relative to base 1280×720 space
+    const aspect = state.width / state.height;
+    const scale = Math.min(state.width / GAME_CONFIG.BASE_WIDTH, state.height / GAME_CONFIG.BASE_HEIGHT);
+    state.viewport = {
+      cssW: state.width,
+      cssH: state.height,
+      scale,
+      aspect,
+      isCompact: state.width < 720,
+      isPortrait: aspect < 0.9,
+      isUltrawide: aspect > 2.05,
+    };
 
     dom.canvas.width = Math.round(state.width * state.dpr);
     dom.canvas.height = Math.round(state.height * state.dpr);
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
 
-    const compact = state.width < 720;
-    const padX = clamp(state.width * 0.035, 12, 42);
-    const padTop = compact ? 10 : 18;
-    const padBot = compact ? 14 : 38;
+    // Rebuild underground cobalt mine cached rock layers to match viewport
+    mineBg.resize(state.width, state.height, state.dpr);
 
-    const maxW = Math.min(1180, state.width - padX * 2);
-    const maxH = state.height - padTop - padBot;
+    const compact = state.viewport.isCompact;
+    // Leave generous side margins on desktop so the glowing mine walls, crystals & beams frame the bench
+    const padX = compact ? clamp(state.width * 0.04, 12, 24) : clamp(state.width * 0.095, 72, 165);
+    const padTop = compact ? 18 : clamp(state.height * 0.06, 30, 52);
+    const padBot = compact ? 22 : clamp(state.height * 0.075, 44, 64);
+
+    const maxW = Math.min(GAME_CONFIG.CHASSIS_MAX_WIDTH, Math.max(290, state.width - padX * 2));
+    const maxH = Math.max(300, state.height - padTop - padBot);
     state.chassis = {
       x: (state.width - maxW) * 0.5,
-      y: padTop,
+      y: padTop + (state.height - padTop - padBot - maxH) * 0.5,
       w: maxW,
       h: maxH,
     };
@@ -1177,9 +2156,9 @@
     octx.shadowOffsetY = 12;
     roundRect(octx, c.x, c.y, c.w, c.h, 20);
     const bgGrad = octx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
-    bgGrad.addColorStop(0, "#121d33");
-    bgGrad.addColorStop(0.45, "#0d1628");
-    bgGrad.addColorStop(1, "#09101f");
+    bgGrad.addColorStop(0, "rgba(16, 28, 52, 0.84)");
+    bgGrad.addColorStop(0.45, "rgba(10, 20, 38, 0.82)");
+    bgGrad.addColorStop(1, "rgba(6, 13, 27, 0.88)");
     octx.fillStyle = bgGrad;
     octx.fill();
     octx.restore();
@@ -1313,6 +2292,9 @@
 
   dom.canvas.addEventListener("pointermove", (e) => {
     const pos = getPointerPos(e);
+    // Subtle subterranean parallax follows cursor/touch smoothly
+    mineBg.setPointerParallax((pos.x / state.width) * 2 - 1, (pos.y / state.height) * 2 - 1);
+
     if (state.draggingCoilIndex !== -1 && e.pointerId === state.draggingPointerId) {
       const r = state.coilRects[state.draggingCoilIndex];
       setCoilT(state.draggingCoilIndex, (pos.x - r.trackX) / r.trackW, true);
@@ -1339,6 +2321,9 @@
 
   dom.canvas.addEventListener("pointerup", endDrag);
   dom.canvas.addEventListener("pointercancel", endDrag);
+  dom.canvas.addEventListener("pointerleave", () => {
+    mineBg.setPointerParallax(0, 0);
+  });
 
   dom.canvas.addEventListener(
     "wheel",
@@ -1468,6 +2453,11 @@
   });
 
   window.addEventListener("resize", () => computeLayout());
+  window.addEventListener("orientationchange", () => computeLayout());
+  if (typeof ResizeObserver !== "undefined") {
+    const stageObserver = new ResizeObserver(() => computeLayout());
+    stageObserver.observe(dom.stage);
+  }
 
   // ── Simulation Step ───────────────────────────────────────────────────────
   function updateSimulation(dt) {
@@ -1738,7 +2728,10 @@
       ctx.translate((Math.random() - 0.5) * m * 2, (Math.random() - 0.5) * m * 2);
     }
 
-    // 1. Cached brushed-metal laboratory chassis
+    // 0. Edge-to-edge deep underground cobalt mine environment
+    mineBg.render(ctx);
+
+    // 1. Cached semi-translucent brushed-metal laboratory chassis
     ctx.drawImage(state.chassisCache, 0, 0, state.width, state.height);
 
     // 2. Copper/cobalt power busbars & drifting electron pulses
@@ -2438,18 +3431,58 @@
     }
   }
 
-  // ── Main Loop ─────────────────────────────────────────────────────────────
-  let lastTs = performance.now();
-  function frame(ts) {
-    const dt = clamp((ts - lastTs) / 1000, 0, 0.05);
-    lastTs = ts;
-    updateSimulation(dt);
-    render();
-    requestAnimationFrame(frame);
+  // ── Fixed-Timestep Rendering Loop ─────────────────────────────────────────
+  function updateEnvironment(dt) {
+    const allSweet = state.rails.length > 0 && state.rails.every((r) => r.inSweet);
+    const allCore = state.rails.length > 0 && state.rails.every((r) => r.inCore);
+    const anyOverload = state.rails.some((r) => r.inOverload);
+    const bgDt = state.phase === "paused" ? dt * 0.22 : dt;
+    mineBg.update(bgDt, {
+      allSweet,
+      allCore,
+      anyOverload,
+      heat: state.heat,
+      dampActive: state.dampActiveTimer > 0,
+    });
   }
 
-  // Boot the live animated bench immediately on frame 1
+  function frame(ts) {
+    if (!state.loop.lastTs) state.loop.lastTs = ts;
+    const rawDt = (ts - state.loop.lastTs) / 1000;
+    state.loop.lastTs = ts;
+    const clampedDt = clamp(rawDt, 0, GAME_CONFIG.MAX_FRAME_DT);
+
+    if (rawDt > 0.001) {
+      state.loop.fps = lerp(state.loop.fps, 1 / rawDt, 0.08);
+    }
+
+    // Fixed-timestep accumulator for deterministic physics & smooth high-Hz screens
+    state.loop.accumulator += clampedDt;
+    while (state.loop.accumulator >= GAME_CONFIG.FIXED_DT) {
+      updateSimulation(GAME_CONFIG.FIXED_DT);
+      updateEnvironment(GAME_CONFIG.FIXED_DT);
+      state.loop.accumulator -= GAME_CONFIG.FIXED_DT;
+    }
+
+    render();
+    state.loop.rafId = requestAnimationFrame(frame);
+  }
+
+  // Expose lightweight read-only metrics for inspection/testing
+  window.COBALT_ENGINE = {
+    config: GAME_CONFIG,
+    getMetrics: () => ({
+      width: state.width,
+      height: state.height,
+      dpr: state.dpr,
+      scale: Number(state.viewport.scale.toFixed(3)),
+      fps: Math.round(state.loop.fps),
+      phase: state.phase,
+    }),
+  };
+
+  // Boot the live animated underground mine & workbench immediately on frame 1
   loadSector(1, true);
   updateHUD();
-  requestAnimationFrame(frame);
+  state.loop.rafId = requestAnimationFrame(frame);
 })();
