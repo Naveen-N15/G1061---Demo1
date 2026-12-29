@@ -3485,46 +3485,131 @@
     }
   }
 
-  // ── Fixed-Timestep Rendering Loop ─────────────────────────────────────────
-  function updateEnvironment(dt) {
-    const allSweet = state.rails.length > 0 && state.rails.every((r) => r.inSweet);
-    const allCore = state.rails.length > 0 && state.rails.every((r) => r.inCore);
-    const anyOverload = state.rails.some((r) => r.inOverload);
-    const bgDt = state.phase === "paused" ? dt * 0.22 : dt;
-    mineBg.update(bgDt, {
-      allSweet,
-      allCore,
-      anyOverload,
-      heat: state.heat,
-      dampActive: state.dampActiveTimer > 0,
-    });
-  }
+  // ── Structured Game Engine Systems ────────────────────────────────────────
+  const GameStateManager = {
+    getPhase: () => state.phase,
+    setPhase: (phase) => {
+      state.phase = phase;
+      updateHUD();
+    },
+    start: (mode) => startNewRun(mode),
+    pause: () => togglePause(),
+    resume: () => togglePause(),
+    returnToTitle: () => returnToTitle(),
+    tripFuse: () => tripFuse(),
+    completeSector: () => completeSector(),
+  };
 
-  function frame(ts) {
-    if (!state.loop.lastTs) state.loop.lastTs = ts;
-    const rawDt = (ts - state.loop.lastTs) / 1000;
-    state.loop.lastTs = ts;
-    const clampedDt = clamp(rawDt, 0, GAME_CONFIG.MAX_FRAME_DT);
+  const LevelManager = {
+    load: (sectorNum, resetProgress = false) => loadSector(sectorNum, resetProgress),
+    advance: () => advanceSector(),
+    getCurrent: () => state.level,
+  };
 
-    if (rawDt > 0.001) {
-      state.loop.fps = lerp(state.loop.fps, 1 / rawDt, 0.08);
+  const CollisionSystem = {
+    hitTestCoil: (x, y) => hitTestCoil(x, y),
+    clampTrackT: (coilIndex, pointerX) => {
+      const r = state.coilRects[coilIndex];
+      return r ? clamp((pointerX - r.trackX) / r.trackW, 0, 1) : 0;
+    },
+    isWithinChassis: (x, y) =>
+      x >= state.chassis.x &&
+      x <= state.chassis.x + state.chassis.w &&
+      y >= state.chassis.y &&
+      y <= state.chassis.y + state.chassis.h,
+  };
+
+  const PhysicsSystem = {
+    step: (dt) => updateSimulation(dt),
+    setCoilResistanceNormalized: (index, t, playSound = true) => setCoilT(index, t, playSound),
+    triggerDamp: () => triggerDamp(),
+  };
+
+  const InputSystem = {
+    getPointerPos: (e) => getPointerPos(e),
+    isKeyDown: (code) => state.keys.has(code),
+    getActiveCoilIndex: () => state.activeCoilIndex,
+    setActiveCoilIndex: (idx) => {
+      if (state.coils[idx]) state.activeCoilIndex = idx;
+    },
+  };
+
+  const RenderSystem = {
+    resize: () => computeLayout(),
+    render: () => render(),
+    updateEnvironment: (dt) => {
+      const allSweet = state.rails.length > 0 && state.rails.every((r) => r.inSweet);
+      const allCore = state.rails.length > 0 && state.rails.every((r) => r.inCore);
+      const anyOverload = state.rails.some((r) => r.inOverload);
+      const bgDt = state.phase === "paused" ? dt * 0.22 : dt;
+      mineBg.update(bgDt, {
+        allSweet,
+        allCore,
+        anyOverload,
+        heat: state.heat,
+        dampActive: state.dampActiveTimer > 0,
+      });
+    },
+  };
+
+  class GameEngine {
+    constructor() {
+      this.states = GameStateManager;
+      this.levels = LevelManager;
+      this.collisions = CollisionSystem;
+      this.physics = PhysicsSystem;
+      this.input = InputSystem;
+      this.renderer = RenderSystem;
     }
 
-    // Fixed-timestep accumulator for deterministic physics & smooth high-Hz screens
-    state.loop.accumulator += clampedDt;
-    while (state.loop.accumulator >= GAME_CONFIG.FIXED_DT) {
-      updateSimulation(GAME_CONFIG.FIXED_DT);
-      updateEnvironment(GAME_CONFIG.FIXED_DT);
-      state.loop.accumulator -= GAME_CONFIG.FIXED_DT;
+    update(dt) {
+      this.physics.step(dt);
+      this.renderer.updateEnvironment(dt);
     }
 
-    render();
-    state.loop.rafId = requestAnimationFrame(frame);
+    render() {
+      this.renderer.render();
+    }
+
+    boot() {
+      this.levels.load(1, true);
+      updateHUD();
+      const tick = (ts) => {
+        if (!state.loop.lastTs) state.loop.lastTs = ts;
+        const rawDt = (ts - state.loop.lastTs) / 1000;
+        state.loop.lastTs = ts;
+        const clampedDt = clamp(rawDt, 0, GAME_CONFIG.MAX_FRAME_DT);
+
+        if (rawDt > 0.001) {
+          state.loop.fps = lerp(state.loop.fps, 1 / rawDt, 0.08);
+        }
+
+        state.loop.accumulator += clampedDt;
+        while (state.loop.accumulator >= GAME_CONFIG.FIXED_DT) {
+          this.update(GAME_CONFIG.FIXED_DT);
+          state.loop.accumulator -= GAME_CONFIG.FIXED_DT;
+        }
+
+        this.render();
+        state.loop.rafId = requestAnimationFrame(tick);
+      };
+      state.loop.rafId = requestAnimationFrame(tick);
+    }
   }
 
-  // Expose lightweight read-only metrics for inspection/testing
+  const engine = new GameEngine();
+
+  // Expose structured engine & read-only metrics for inspection/testing
   window.COBALT_ENGINE = {
     config: GAME_CONFIG,
+    systems: {
+      states: engine.states,
+      levels: engine.levels,
+      physics: engine.physics,
+      collisions: engine.collisions,
+      input: engine.input,
+      renderer: engine.renderer,
+    },
     getMetrics: () => ({
       width: state.width,
       height: state.height,
@@ -3535,8 +3620,6 @@
     }),
   };
 
-  // Boot the live animated underground mine & workbench immediately on frame 1
-  loadSector(1, true);
-  updateHUD();
-  state.loop.rafId = requestAnimationFrame(frame);
+  // Boot the structured Cobalt Rheostat engine
+  engine.boot();
 })();
