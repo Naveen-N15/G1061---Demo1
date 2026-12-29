@@ -2317,6 +2317,18 @@
     }
   }
 
+  function getCoilStepButtons(r) {
+    const bw = 24;
+    const bh = 20;
+    const y = r.y + 6;
+    const plusX = r.x + r.w - 14 - bw;
+    const minusX = plusX - 6 - bw;
+    return {
+      minus: { x: minusX, y, w: bw, h: bh },
+      plus: { x: plusX, y, w: bw, h: bh },
+    };
+  }
+
   dom.canvas.addEventListener("pointerdown", (e) => {
     if (state.phase !== "playing") return;
     audio.unlock();
@@ -2324,10 +2336,22 @@
     const idx = hitTestCoil(pos.x, pos.y);
     if (idx !== -1) {
       state.activeCoilIndex = idx;
+      const r = state.coilRects[idx];
+      const btns = getCoilStepButtons(r);
+      const step = e.shiftKey ? 0.02 : 0.05;
+
+      if (pos.x >= btns.minus.x && pos.x <= btns.minus.x + btns.minus.w && pos.y >= btns.minus.y && pos.y <= btns.minus.y + btns.minus.h) {
+        setCoilT(idx, state.coils[idx].t - step, true);
+        return;
+      }
+      if (pos.x >= btns.plus.x && pos.x <= btns.plus.x + btns.plus.w && pos.y >= btns.plus.y && pos.y <= btns.plus.y + btns.plus.h) {
+        setCoilT(idx, state.coils[idx].t + step, true);
+        return;
+      }
+
       state.draggingCoilIndex = idx;
       state.draggingPointerId = e.pointerId;
       dom.canvas.setPointerCapture(e.pointerId);
-      const r = state.coilRects[idx];
       setCoilT(idx, (pos.x - r.trackX) / r.trackW, true);
       dom.canvas.style.cursor = "grabbing";
     }
@@ -3276,11 +3300,32 @@
     ctx.textAlign = "left";
     ctx.fillStyle = isActive ? "#93c5fd" : "#94a3b8";
     const keyTag = state.coils.length > 1 ? `[${index + 1}] ` : "";
-    ctx.fillText(`${keyTag}${coil.cfg.label}  ·  ${rail.cfg.label}`, rect.x + 16, rect.y + 20);
+    ctx.fillText(`${keyTag}${coil.cfg.label} · COBALT ALLOY`, rect.x + 16, rect.y + 20);
+
+    // Variable resistance +/- buttons & live resistance/current value
+    const btns = getCoilStepButtons(rect);
+    for (const [sym, b] of [
+      ["−", btns.minus],
+      ["+", btns.plus],
+    ]) {
+      roundRect(ctx, b.x, b.y, b.w, b.h, 5);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(96, 165, 250, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.font = '800 13px "Cascadia Code", ui-monospace, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#67e8f9";
+      ctx.fillText(sym, b.x + b.w * 0.5, b.y + b.h * 0.5 + 0.5);
+    }
 
     ctx.textAlign = "right";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = '700 11px "Cascadia Code", ui-monospace, monospace';
     ctx.fillStyle = "#fcd34d";
-    ctx.fillText(`${fmt1(coil.resistance)} Ω  (${fmt1(coil.cfg.minR)}–${fmt1(coil.cfg.maxR)}Ω)`, rect.x + rect.w - 16, rect.y + 20);
+    ctx.fillText(`${fmt1(coil.resistance)} Ω · ${fmt2(rail.current)} A`, btns.minus.x - 10, rect.y + 20);
 
     // Ceramic rheostat cylinder geometry
     const tx = rect.trackX;
@@ -3289,10 +3334,16 @@
     const cylH = clamp(rect.h * 0.42, 30, 44);
     const cylTop = cy - cylH * 0.5;
 
-    // End mounting brackets / brass terminals
+    // Two-node cobalt alloy terminals (NODE A & NODE B)
     const capW = 22;
     drawEndCap(tx - capW + 2, cylTop - 6, capW, cylH + 12, true);
     drawEndCap(tx + tw - 2, cylTop - 6, capW, cylH + 12, false);
+
+    ctx.font = '700 8px "Cascadia Code", ui-monospace, monospace';
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#67e8f9";
+    ctx.fillText("NODE A", tx - capW * 0.45, cylTop + cylH + 17);
+    ctx.fillText("NODE B", tx + tw + capW * 0.45, cylTop + cylH + 17);
 
     // Steel upper wiper slide rod
     ctx.fillStyle = "#475569";
