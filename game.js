@@ -412,6 +412,104 @@
       }
     }
 
+    _collideOreWithConveyors(ore, tracks) {
+      const restitution = 0.45;
+      for (const t of tracks) {
+        const closestX = clamp(ore.x, t.x, t.x + t.w);
+        const closestY = clamp(ore.y, t.y, t.y + t.h);
+        const dx = ore.x - closestX;
+        const dy = ore.y - closestY;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < ore.radius * ore.radius) {
+          const dist = Math.sqrt(distSq);
+          let nx = 0;
+          let ny = -1;
+          let overlap = ore.radius;
+
+          if (dist > 0.0001) {
+            nx = dx / dist;
+            ny = dy / dist;
+            overlap = ore.radius - dist;
+          } else {
+            // Center inside AABB: push out along shallowest axis
+            const toTop = Math.abs(ore.y - t.y);
+            const toBot = Math.abs(t.y + t.h - ore.y);
+            const toLeft = Math.abs(ore.x - t.x);
+            const toRight = Math.abs(t.x + t.w - ore.x);
+            const minAxis = Math.min(toTop, toBot, toLeft, toRight);
+            if (minAxis === toTop) {
+              nx = 0;
+              ny = -1;
+              overlap = ore.radius + toTop;
+            } else if (minAxis === toBot) {
+              nx = 0;
+              ny = 1;
+              overlap = ore.radius + toBot;
+            } else if (minAxis === toLeft) {
+              nx = -1;
+              ny = 0;
+              overlap = ore.radius + toLeft;
+            } else {
+              nx = 1;
+              ny = 0;
+              overlap = ore.radius + toRight;
+            }
+          }
+
+          ore.x += nx * overlap;
+          ore.y += ny * overlap;
+
+          const vn = ore.vx * nx + ore.vy * ny;
+          if (vn < 0) {
+            ore.vx = (ore.vx - (1 + restitution) * vn * nx);
+            ore.vy = (ore.vy - (1 + restitution) * vn * ny);
+          }
+        }
+      }
+    }
+
+    _resolveOreOverlaps() {
+      const restitution = 0.78;
+      const n = this.oreObjects.length;
+      for (let i = 0; i < n; i++) {
+        const a = this.oreObjects[i];
+        if (a.mode !== "free") continue;
+        for (let j = i + 1; j < n; j++) {
+          const b = this.oreObjects[j];
+          if (b.mode !== "free") continue;
+
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minDist = a.radius + b.radius;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq < minDist * minDist) {
+            const dist = Math.max(0.0001, Math.sqrt(distSq));
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const overlap = (minDist - dist) * 0.5;
+
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const velAlongNormal = rvx * nx + rvy * ny;
+            if (velAlongNormal < 0) {
+              const impulse = (-(1 + restitution) * velAlongNormal) * 0.5;
+              a.vx -= impulse * nx;
+              a.vy -= impulse * ny;
+              b.vx += impulse * nx;
+              b.vy += impulse * ny;
+            }
+          }
+        }
+      }
+    }
+
     update(dt, env) {
       this.time += dt;
       const cSpeed = env.conveyorSpeed ?? 1;
@@ -422,38 +520,49 @@
       const tracks = this._getConveyorTracks(w, h, -this.parallaxX * 22, -this.parallaxY * 8);
       const bumpers = this._getBumperSegments(w, h, -this.parallaxX * 24, -this.parallaxY * 9);
 
-      // Update moving cobalt ore objects with velocity, acceleration & physical bumper rebounds
+      // Sub-stepped physics to prevent tunneling, overlapping & unexpected teleportation
       const baseOreSpeed = 0.22;
       const gravity = 190;
-      for (const ore of this.oreObjects) {
-        const t = tracks[ore.trackIdx];
-        if (ore.mode === "belt") {
-          const targetVel = baseOreSpeed * cSpeed;
-          const accelRate = 3.2;
-          ore.acceleration = (targetVel - ore.velocity) * accelRate;
-          ore.velocity = Math.max(0, ore.velocity + ore.acceleration * dt);
-          ore.progress += ore.velocity * dt;
+      const subSteps = 3;
+      const subDt = dt / subSteps;
 
-          if (ore.progress >= 1 && t) {
-            // Launch off conveyor end into free physical flight
-            ore.mode = "free";
-            ore.x = t.dir === 1 ? t.x + t.w - 14 : t.x + 10;
-            ore.y = t.y - 4;
-            ore.vx = t.dir * (ore.velocity * t.w * 1.15);
-            ore.vy = -38 - cSpeed * 18;
-          }
-        } else {
-          ore.vy += gravity * dt;
-          ore.x += ore.vx * dt;
-          ore.y += ore.vy * dt;
-          this._collideOreWithBumpers(ore, bumpers);
+      for (let step = 0; step < subSteps; step++) {
+        for (const ore of this.oreObjects) {
+          const t = tracks[ore.trackIdx];
+          if (ore.mode === "belt") {
+            const targetVel = baseOreSpeed * cSpeed;
+            const accelRate = 3.2;
+            ore.acceleration = (targetVel - ore.velocity) * accelRate;
+            ore.velocity = Math.max(0, ore.velocity + ore.acceleration * subDt);
+            ore.progress += ore.velocity * subDt;
 
-          // Respawn cleanly onto conveyor belt once below cavern floor
-          if (ore.y > h + 26 || ore.x < -40 || ore.x > w + 40) {
-            ore.mode = "belt";
-            ore.progress = 0;
+            if (ore.progress >= 1 && t) {
+              ore.mode = "free";
+              ore.x = t.dir === 1 ? t.x + t.w - 14 : t.x + 10;
+              ore.y = t.y - ore.radius - 1;
+              ore.vx = t.dir * (ore.velocity * t.w * 1.15);
+              ore.vy = -38 - cSpeed * 18;
+            }
+          } else {
+            ore.vy += gravity * subDt;
+            ore.x += ore.vx * subDt;
+            ore.y += ore.vy * subDt;
+            this._collideOreWithBumpers(ore, bumpers);
+            this._collideOreWithConveyors(ore, tracks);
+
+            if (ore.y > h + 26 || ore.x < -40 || ore.x > w + 40) {
+              // Respawn only when start of belt is clear to prevent overlapping
+              const startBlocked = this.oreObjects.some(
+                (other) => other !== ore && other.trackIdx === ore.trackIdx && other.mode === "belt" && other.progress < 0.16
+              );
+              if (!startBlocked) {
+                ore.mode = "belt";
+                ore.progress = 0;
+              }
+            }
           }
         }
+        this._resolveOreOverlaps();
       }
 
       // Smooth damped pointer parallax
