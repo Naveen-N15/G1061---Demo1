@@ -2195,6 +2195,7 @@
     dom.clearRank.textContent = rank;
     dom.clearKicker.textContent = `SECTOR ${pad2(state.level.number)} STABILIZED`;
     dom.clearStats.textContent = `+${gained.toLocaleString()} PTS · ${Math.round(precisionRatio * 100)}% CORE LOCK`;
+    dom.nextSectorBtn.textContent = `NEXT: LEVEL ${pad2(state.level.number + 1)} ›`;
     dom.clearBanner.hidden = false;
     updateHUD();
   }
